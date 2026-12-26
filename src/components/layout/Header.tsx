@@ -16,9 +16,11 @@ import { useI18n } from '../../i18nContext'
 import type { Language } from '../../i18n'
 import type { Page } from '../../types'
 
+type NavTarget = Exclude<Page, 'company-detail'>
+
 type HeaderProps = {
   page: Page
-  onNavigate: (page: Page) => void
+  onNavigate: (page: NavTarget) => void
   onOpenReports: () => void
   onLanguageChange: (language: Language) => void
   onSignOut: () => void
@@ -28,12 +30,9 @@ export function Header({ page, onNavigate, onOpenReports, onLanguageChange, onSi
   const { language, t } = useI18n()
   const [menuOpen, setMenuOpen] = useState(false)
 
-  const isActive = (target: Page) =>
-    page === target ||
-    (target === 'companies' && page === 'company-detail') ||
-    (target === 'operations' && page === 'operation-detail')
+  const isActive = (target: Page) => page === target || (target === 'companies' && page === 'company-detail')
 
-  const navigate = (target: Page) => {
+  const navigate = (target: NavTarget) => {
     setMenuOpen(false)
     onNavigate(target)
   }
@@ -55,7 +54,7 @@ export function Header({ page, onNavigate, onOpenReports, onLanguageChange, onSi
           </button>
           <div className="profile">
             <span className="profile-avatar"><PersonRounded /></span>
-            <span className="profile-copy"><strong>{t('role')}</strong><small>{t('department')}</small></span>
+            <span className="profile-copy"><strong>{t('role')}</strong></span>
           </div>
           <button className="icon-btn logout-btn" type="button" title={t('signOut')} aria-label={t('signOut')} onClick={() => onSignOut()}>
             <LogoutRounded />
@@ -89,7 +88,6 @@ export function Header({ page, onNavigate, onOpenReports, onLanguageChange, onSi
             >
               <Icon />
               <span>{label}</span>
-              {target === 'operations' && <span className="nav-count">18</span>}
             </button>
           ))}
           <button

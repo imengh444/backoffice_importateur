@@ -9,18 +9,17 @@ import { useState } from 'react'
 import { useI18n } from '../../i18nContext'
 import type { MessageKey } from '../../i18n'
 import {
-  ApiError,
   DOSSIER_STEP_CODES,
   corrigerDossier,
+  type ApiError,
   rejeterDossier,
   validerDossier,
   type DossierStepCode,
 } from '../../api/agentDossiers'
-import type { CompanyRecord, Status } from '../../types'
+import { describeApiError, toApiError } from '../../api/apiErrorMessage'
+import type { DossierView, Status } from '../../types'
 
 export type DossierDecision = 'validate' | 'reject' | 'correct'
-
-type DossierApiError = { status: number | null; detail: string }
 
 const dossierStepLabels: Record<DossierStepCode, { label: MessageKey; description: MessageKey }> = {
   INFOS_GENERALES: { label: 'stepGeneral', description: 'stepGeneralDesc' },
@@ -32,12 +31,12 @@ const dossierStepLabels: Record<DossierStepCode, { label: MessageKey; descriptio
 
 type DossierDecisionDialogProps = {
   kind: DossierDecision
-  company: CompanyRecord
+  dossier: DossierView
   onClose: () => void
   onDecided: (status: Status, message: string) => void
 }
 
-export function DossierDecisionDialog({ kind, company, onClose, onDecided }: DossierDecisionDialogProps) {
+export function DossierDecisionDialog({ kind, dossier, onClose, onDecided }: DossierDecisionDialogProps) {
   const { t } = useI18n()
   const [decisionComment, setDecisionComment] = useState('')
   const [rejectReason, setRejectReason] = useState('')
@@ -45,7 +44,7 @@ export function DossierDecisionDialog({ kind, company, onClose, onDecided }: Dos
   const [rejectConfirming, setRejectConfirming] = useState(false)
   const [correctionSteps, setCorrectionSteps] = useState<Partial<Record<DossierStepCode, string>>>({})
   const [submitting, setSubmitting] = useState(false)
-  const [apiError, setApiError] = useState<DossierApiError | null>(null)
+  const [apiError, setApiError] = useState<ApiError | null>(null)
 
   const selectedCorrectionSteps = DOSSIER_STEP_CODES.filter((code) => correctionSteps[code] !== undefined)
   const correctionValid = selectedCorrectionSteps.length > 0 && selectedCorrectionSteps.every((code) => (correctionSteps[code] ?? '').trim() !== '')
@@ -64,15 +63,6 @@ export function DossierDecisionDialog({ kind, company, onClose, onDecided }: Dos
     })
   }
 
-  const describeApiError = ({ status }: DossierApiError) => {
-    if (status === null) return t('apiErrorNetwork')
-    if (status === 400 || status === 422) return t('apiErrorBadRequest')
-    if (status === 401 || status === 403) return t('apiErrorForbidden')
-    if (status === 404) return t('apiErrorNotFound')
-    if (status === 409) return t('apiErrorConflict')
-    return t('apiErrorServer').replace('{status}', String(status))
-  }
-
   const submitDossierDecision = async () => {
     if (submitting) return
     if (kind === 'reject' && !rejectReason.trim()) return
@@ -81,20 +71,20 @@ export function DossierDecisionDialog({ kind, company, onClose, onDecided }: Dos
     setApiError(null)
     try {
       if (kind === 'validate') {
-        await validerDossier(company.uuid, decisionComment)
+        await validerDossier(dossier.uuid, decisionComment)
         onDecided('verified', t('dossierValidated'))
       } else if (kind === 'reject') {
-        await rejeterDossier(company.uuid, rejectReason)
+        await rejeterDossier(dossier.uuid, rejectReason)
         onDecided('rejected', t('dossierRejected'))
       } else {
-        await corrigerDossier(company.uuid, {
+        await corrigerDossier(dossier.uuid, {
           etapes: selectedCorrectionSteps.map((etape) => ({ etape, motif: correctionSteps[etape] ?? '' })),
           commentaire: decisionComment,
         })
         onDecided('changes', t('dossierSentBack'))
       }
     } catch (error) {
-      setApiError(error instanceof ApiError ? { status: error.status, detail: error.message } : { status: null, detail: '' })
+      setApiError(toApiError(error))
     } finally {
       setSubmitting(false)
     }
@@ -103,8 +93,8 @@ export function DossierDecisionDialog({ kind, company, onClose, onDecided }: Dos
     const progress = <CircularProgress size={14} color="inherit" />
     const errorAlert = apiError && (
       <Alert severity="error" className="dossier-api-error">
-        {describeApiError(apiError)}
-        {apiError.detail && <small className="dossier-api-detail">{t('serverMessage')}: {apiError.detail}</small>}
+        {describeApiError(apiError, t)}
+        {apiError.message && <small className="dossier-api-detail">{t('serverMessage')}: {apiError.message}</small>}
       </Alert>
     )
     const title = kind === 'validate' ? t('validateTitle') : kind === 'reject' ? t('rejectTitle') : t('correctTitle')
@@ -118,7 +108,7 @@ export function DossierDecisionDialog({ kind, company, onClose, onDecided }: Dos
       <Dialog open onClose={closeDialog} fullWidth maxWidth="sm">
         <DialogTitle className="modal-title">{title}<IconButton onClick={closeDialog} disabled={submitting} aria-label={t('close')}><CloseRounded /></IconButton></DialogTitle>
         <DialogContent>
-          <p className="modal-copy"><strong>{company.name}</strong> · {t('rne')} {company.rne}</p>
+          <p className="modal-copy"><strong>{dossier.companyName ?? '—'}</strong> · {t('rne')} {dossier.rne ?? '—'} · <span className="mono">{dossier.uuid}</span></p>
           {kind === 'validate' && <>
             <p className="modal-copy">{t('validateHint')}</p>
             {commentField}

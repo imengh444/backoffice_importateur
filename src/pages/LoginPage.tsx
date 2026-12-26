@@ -40,8 +40,8 @@ export function LoginPage({ onLanguageChange, onSignIn }: LoginPageProps) {
           <BrandLogo className="login-card-logo" />
           <h2>{t('loginTitle')}</h2>
           <p className="login-subtitle">{t('loginSubtitle')}</p>
-          <TextField fullWidth label={t('username')} defaultValue="amira.k" size="small" />
-          <TextField fullWidth label={t('password')} defaultValue="••••••••" type="password" size="small" />
+          <TextField fullWidth label={t('username')} name="username" autoComplete="username" size="small" />
+          <TextField fullWidth label={t('password')} name="password" autoComplete="current-password" type="password" size="small" />
           <Button fullWidth type="submit" variant="contained" className="login-submit">
             {t('signIn')} <ArrowForwardRounded className="login-submit-icon" />
           </Button>

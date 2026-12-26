@@ -7,15 +7,13 @@ import { Alert, CssBaseline, Snackbar, ThemeProvider, createTheme } from '@mui/m
 import { ShieldRounded } from '@mui/icons-material'
 import type { Language } from './i18n'
 import { I18nContext, createI18nValue } from './i18nContext'
-import type { OperationRecord, Page, Status } from './types'
-import { initialCompanies, initialOperations } from './data/sampleData'
+import { useRoute } from './routing'
 import { Header } from './components/layout/Header'
 import { ExportDialog } from './components/dialogs/ExportDialog'
 import { DashboardPage } from './pages/DashboardPage'
 import { CompaniesPage } from './pages/CompaniesPage'
 import { CompanyDetailPage } from './pages/CompanyDetailPage'
 import { OperationsPage } from './pages/OperationsPage'
-import { OperationDetailPage } from './pages/OperationDetailPage'
 import { LoginPage } from './pages/LoginPage'
 import './App.css'
 
@@ -27,14 +25,7 @@ const ltrCache = createCache({ key: 'mui' })
 
 function App() {
   const [language, setLanguage] = useState<Language>('ar')
-  const [page, setPage] = useState<Page>('dashboard')
-  const [companies, setCompanies] = useState(initialCompanies)
-  const [operations, setOperations] = useState(initialOperations)
-  const [companyId, setCompanyId] = useState('sti')
-  const [operationId, setOperationId] = useState('OP-2026-093')
-  const [companySearch, setCompanySearch] = useState('')
-  const [operationSearch, setOperationSearch] = useState('')
-  const [decisionFilter, setDecisionFilter] = useState('all')
+  const [route, navigate] = useRoute()
   const [exportOpen, setExportOpen] = useState(false)
   const [snackbar, setSnackbar] = useState('')
   const [authenticated, setAuthenticated] = useState(true)
@@ -73,33 +64,6 @@ function App() {
     document.documentElement.dir = rtl ? 'rtl' : 'ltr'
   }, [language, rtl])
 
-  const currentCompany = companies.find((company) => company.id === companyId) ?? companies[0]
-  const currentOperation = operations.find((operation) => operation.id === operationId) ?? operations[0]
-
-  const openCompany = (id: string) => {
-    setCompanyId(id)
-    setPage('company-detail')
-  }
-
-  const openOperation = (id: string) => {
-    setOperationId(id)
-    setPage('operation-detail')
-  }
-
-  const changePage = (nextPage: Page) => {
-    setDecisionFilter('all')
-    if (nextPage === 'company-detail' || nextPage === 'operation-detail') return
-    setPage(nextPage)
-  }
-
-  const updateCompanyStatus = (id: string, status: Status) => {
-    setCompanies((rows) => rows.map((row) => row.id === id ? { ...row, status } : row))
-  }
-
-  const updateOperation = (id: string, patch: Partial<OperationRecord>) => {
-    setOperations((rows) => rows.map((row) => row.id === id ? { ...row, ...patch } : row))
-  }
-
   if (!authenticated) {
     return (
       <I18nContext.Provider value={i18n}>
@@ -116,19 +80,17 @@ function App() {
         <ThemeProvider theme={theme}>
           <CssBaseline />
           <div className={`app-root ${rtl ? 'is-rtl' : ''}`} dir={rtl ? 'rtl' : 'ltr'}>
-            <Header page={page} onNavigate={changePage} onOpenReports={() => setExportOpen(true)} onLanguageChange={setLanguage} onSignOut={() => setAuthenticated(false)} />
+            <Header page={route.page} onNavigate={(page) => navigate({ page })} onOpenReports={() => setExportOpen(true)} onLanguageChange={setLanguage} onSignOut={() => setAuthenticated(false)} />
             <div className="main-column">
               <main className="main-content">
-                <div className="demo-ribbon"><ShieldRounded /> {t('demo')} <span>·</span> {t('scope')}</div>
-                {page === 'dashboard' && <DashboardPage operations={operations} onNavigate={changePage} onOpenOperation={openOperation} onExport={() => setExportOpen(true)} />}
-                {page === 'companies' && <CompaniesPage companies={companies} companySearch={companySearch} setCompanySearch={setCompanySearch} decisionFilter={decisionFilter} setDecisionFilter={setDecisionFilter} onOpenCompany={openCompany} />}
-                {page === 'company-detail' && <CompanyDetailPage key={currentCompany.id} company={currentCompany} onNavigate={changePage} onStatusChange={updateCompanyStatus} notify={setSnackbar} />}
-                {page === 'operations' && <OperationsPage operations={operations} operationSearch={operationSearch} setOperationSearch={setOperationSearch} decisionFilter={decisionFilter} setDecisionFilter={setDecisionFilter} onOpenOperation={openOperation} />}
-                {page === 'operation-detail' && <OperationDetailPage key={currentOperation.id} operation={currentOperation} onNavigate={changePage} onUpdate={updateOperation} notify={setSnackbar} />}
+                {route.page === 'dashboard' && <DashboardPage onNavigate={(page) => navigate({ page })} onExport={() => setExportOpen(true)} />}
+                {route.page === 'companies' && <CompaniesPage onOpenDossier={(uuid) => navigate({ page: 'company-detail', uuid })} />}
+                {route.page === 'company-detail' && <CompanyDetailPage key={route.uuid} uuid={route.uuid} onBack={() => navigate({ page: 'companies' })} notify={setSnackbar} />}
+                {route.page === 'operations' && <OperationsPage />}
                 <footer className="page-footer"><span>© 2026 {t('ministry')} · {t('platform')}</span><span><ShieldRounded /> {language === 'ar' ? 'منصة حكومية آمنة' : language === 'fr' ? 'Plateforme gouvernementale sécurisée' : 'Secure government platform'}</span></footer>
               </main>
             </div>
-            {exportOpen && <ExportDialog operations={operations} onClose={() => setExportOpen(false)} />}
+            {exportOpen && <ExportDialog onClose={() => setExportOpen(false)} />}
             <Snackbar open={Boolean(snackbar)} autoHideDuration={3600} onClose={() => setSnackbar('')} anchorOrigin={{ vertical: 'bottom', horizontal: rtl ? 'left' : 'right' }}>
               <Alert severity="success" variant="filled" onClose={() => setSnackbar('')}>{snackbar}</Alert>
             </Snackbar>

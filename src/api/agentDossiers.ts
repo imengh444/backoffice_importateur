@@ -1,3 +1,6 @@
+import { mapDossier } from './dossierMapper'
+import type { DossierView } from '../types'
+
 export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080').replace(/\/+$/, '')
 
 // Codes confirmed by the API owner: INFOS_JURIDIQUES, POINTS_VENTE.
@@ -46,18 +49,41 @@ async function readServerMessage(response: Response) {
   }
 }
 
-async function postDecision(uuid: string, action: 'valider' | 'rejeter' | 'corriger', body: object) {
+async function request(path: string, init: RequestInit) {
   let response: Response
   try {
-    response = await fetch(`${API_BASE_URL}/api/agent/dossiers/${encodeURIComponent(uuid)}/${action}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(body),
-    })
-  } catch {
+    response = await fetch(`${API_BASE_URL}${path}`, init)
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
     throw new ApiError(null, '')
   }
   if (!response.ok) throw new ApiError(response.status, await readServerMessage(response))
+  return response
+}
+
+// Dossier detail and its 5 steps. Note the path differs from the decision endpoints (/api/agent/dossiers/...).
+export async function fetchDossier(uuid: string, signal?: AbortSignal): Promise<DossierView> {
+  const response = await request(`/api/agent/${encodeURIComponent(uuid)}/dossier`, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    signal,
+  })
+  let payload: unknown
+  try {
+    payload = await response.json()
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new ApiError(response.status, 'Invalid JSON response')
+  }
+  return mapDossier(payload, uuid)
+}
+
+async function postDecision(uuid: string, action: 'valider' | 'rejeter' | 'corriger', body: object) {
+  await request(`/api/agent/dossiers/${encodeURIComponent(uuid)}/${action}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(body),
+  })
 }
 
 const optionalText = (value?: string) => {

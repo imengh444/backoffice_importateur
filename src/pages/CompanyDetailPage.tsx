@@ -1,4 +1,5 @@
-import { Alert, Avatar, Button, Chip, Divider } from '@mui/material'
+import { useState, type ReactNode } from 'react'
+import { Alert, Button, CircularProgress, Divider, LinearProgress } from '@mui/material'
 import {
   ArrowBackRounded,
   AssignmentTurnedInRounded,
@@ -10,9 +11,12 @@ import {
   GroupsRounded,
   HelpOutlineRounded,
   PersonOutlineRounded,
+  RefreshRounded,
+  SearchOffRounded,
   ShieldRounded,
   StorefrontRounded,
   WarehouseRounded,
+  WarningAmberRounded,
 } from '@mui/icons-material'
 import { StatusPill } from '../components/StatusPill'
 import { FieldValue } from '../components/FieldValue'
@@ -20,40 +24,129 @@ import { PanelHeading } from '../components/PanelHeading'
 import { PageHeading } from '../components/PageHeading'
 import { DocumentRow } from '../components/DocumentRow'
 import { LocationCard } from '../components/LocationCard'
-import { useState } from 'react'
-import { useI18n } from '../i18nContext'
+import { EmptyState } from '../components/EmptyState'
 import { DossierDecisionDialog, type DossierDecision } from '../components/dialogs/DossierDecisionDialog'
-import type { CompanyRecord, CompanyTab, Page, Status } from '../types'
+import { useDossier } from '../hooks/useDossier'
+import { describeApiError } from '../api/apiErrorMessage'
+import type { ApiError } from '../api/agentDossiers'
+import { useI18n } from '../i18nContext'
+import type { MessageKey } from '../i18n'
+import type { CompanyTab, DossierStepView, DossierSteps, DossierView, Status } from '../types'
 
 const lockedDossierStatuses: Status[] = ['verified', 'rejected', 'changes']
 
+const stepOrder: { key: keyof DossierSteps; label: MessageKey }[] = [
+  { key: 'general', label: 'stepGeneral' },
+  { key: 'legal', label: 'stepLegal' },
+  { key: 'sales', label: 'stepSales' },
+  { key: 'storage', label: 'stepStorage' },
+  { key: 'delegates', label: 'stepDelegates' },
+]
+
 type CompanyDetailPageProps = {
-  company: CompanyRecord
-  onNavigate: (page: Page) => void
-  onStatusChange: (id: string, status: Status) => void
+  uuid: string
+  onBack: () => void
   notify: (message: string) => void
 }
 
-export function CompanyDetailPage({ company, onNavigate, onStatusChange, notify }: CompanyDetailPageProps) {
-  const { language, t } = useI18n()
-  const [companyTab, setCompanyTab] = useState<CompanyTab>('general')
-  const [decisionDialog, setDecisionDialog] = useState<DossierDecision | null>(null)
-  const dossierLocked = lockedDossierStatuses.includes(company.status)
-  const openDossierDecision = (kind: DossierDecision) => setDecisionDialog(kind)
+/** Mount with `key={uuid}`: the dossier is loaded from GET /api/agent/{uuid}/dossier. */
+export function CompanyDetailPage({ uuid, onBack, notify }: CompanyDetailPageProps) {
+  const { t } = useI18n()
+  const { state, reload, setStatus } = useDossier(uuid)
+  const companyName = state.kind === 'ready' ? state.dossier.companyName : null
 
   return (
     <>
       <div className="detail-back-row">
-        <button className="back-link" onClick={() => onNavigate('companies')}><ArrowBackRounded /> {t('back')}</button>
-        <span className="detail-context">{t('companies')} <ChevronRightRounded /> {company.name}</span>
+        <button className="back-link" onClick={onBack}><ArrowBackRounded /> {t('back')}</button>
+        <span className="detail-context">{t('companies')} <ChevronRightRounded /> {companyName ?? <span className="mono">{uuid}</span>}</span>
       </div>
+      {state.kind === 'loading' && (
+        <section className="panel dossier-state" role="status" aria-live="polite">
+          <CircularProgress size={28} />
+          <p>{t('dossierLoading')}</p>
+        </section>
+      )}
+      {state.kind === 'error' && (state.error.status === 404
+        ? (
+          <section className="panel dossier-state">
+            <EmptyState icon={<SearchOffRounded />} title={t('dossierNotFoundTitle')} text={t('dossierNotFoundText').replace('{uuid}', uuid)} />
+            <Button variant="outlined" startIcon={<ArrowBackRounded />} onClick={onBack}>{t('back')}</Button>
+          </section>
+        )
+        : (
+          <section className="panel dossier-state">
+            <Alert severity="error" className="dossier-load-error" action={<Button color="inherit" size="small" startIcon={<RefreshRounded />} onClick={reload}>{t('retry')}</Button>}>
+              <strong>{t('dossierLoadError')}</strong> {describeApiError(state.error, t)}
+              <ServerDetail error={state.error} />
+            </Alert>
+          </section>
+        ))}
+      {state.kind === 'ready' && (
+        <DossierDetail
+          dossier={state.dossier}
+          refreshing={state.refreshing}
+          refreshError={state.refreshError}
+          onReload={reload}
+          onDecided={(status, message) => {
+            setStatus(status)
+            notify(message)
+            reload()
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function ServerDetail({ error }: { error: ApiError }) {
+  const { t } = useI18n()
+  return error.message ? <small className="dossier-api-detail">{t('serverMessage')}: {error.message}</small> : null
+}
+
+const orDash = (value: string | null | undefined) => value ?? '—'
+
+type DossierDetailProps = {
+  dossier: DossierView
+  refreshing: boolean
+  refreshError: ApiError | null
+  onReload: () => void
+  onDecided: (status: Status, message: string) => void
+}
+
+function DossierDetail({ dossier, refreshing, refreshError, onReload, onDecided }: DossierDetailProps) {
+  const { language, t } = useI18n()
+  const [companyTab, setCompanyTab] = useState<CompanyTab>('general')
+  const [decisionDialog, setDecisionDialog] = useState<DossierDecision | null>(null)
+  const dossierLocked = dossier.status !== null && lockedDossierStatuses.includes(dossier.status)
+  const { general, legal, sales, storage, delegates } = dossier.steps
+  const yesNo = (value: boolean | null) => value === null ? '—' : value ? t('yes') : t('no')
+
+  const formatDate = (value: string | null) => {
+    if (!value) return '—'
+    const date = new Date(value)
+    return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(language, { dateStyle: 'medium' }).format(date)
+  }
+
+  const foreignShare = legal.data.foreignParticipation && legal.data.foreignShare !== null
+    ? `${t('yes')} · ${new Intl.NumberFormat(language, { maximumFractionDigits: 2 }).format(legal.data.foreignShare)} %`
+    : yesNo(legal.data.foreignParticipation)
+
+  return (
+    <>
       <PageHeading
-        kicker={`${t('rne')} · ${company.rne}`}
-        title={company.name}
+        kicker={`${t('rne')} · ${orDash(dossier.rne)}`}
+        title={dossier.companyName ?? dossier.uuid}
         subtitle={t('companySubtitle')}
         icon={<BusinessRounded />}
-        trailing={<StatusPill status={company.status} />}
+        trailing={<StatusPill status={dossier.status} />}
       />
+      {refreshing && <LinearProgress className="dossier-refresh-progress" aria-label={t('refreshing')} />}
+      {refreshError && (
+        <Alert severity="warning" className="dossier-refresh-error" action={<Button color="inherit" size="small" startIcon={<RefreshRounded />} onClick={onReload}>{t('retry')}</Button>}>
+          {t('refreshFailed')} {describeApiError(refreshError, t)}
+        </Alert>
+      )}
       <div className="detail-tabs">
         {([
           ['general', <PersonOutlineRounded key="general" />, t('general')],
@@ -67,85 +160,95 @@ export function CompanyDetailPage({ company, onNavigate, onStatusChange, notify 
       <div className="detail-layout">
         <div className="detail-main">
           {companyTab === 'general' && (
-            <>
-              <div className="panel detail-panel">
-                <PanelHeading title={t('general')} caption={t('registry')} trailing={<span className="sync-label"><CheckCircleRounded /> {t('synced')}</span>} />
-                <div className="fields-grid">
-                  <FieldValue label={t('rne')} value={company.rne} />
-                  <FieldValue label={t('legalName')} value={company.name} />
-                  <FieldValue label={t('legalForm')} value="SARL" />
-                  <FieldValue label={t('rneStatus')} value={language === 'ar' ? 'نشط' : language === 'fr' ? 'En activité' : 'Active'} />
-                  <FieldValue label={t('representative')} value="Foulen Ben Foulen · Gérant" />
-                  <FieldValue label={t('headOffice')} value="15, Rue du Lac Léman, Tunis 1053" />
-                </div>
+            <StepPanel title={t('stepGeneral')} caption={t('registry')} step={general} trailing={general.data.rneVerified === null ? null : general.data.rneVerified
+              ? <span className="sync-label"><CheckCircleRounded /> {t('rneVerified')}</span>
+              : <span className="sync-label warning"><WarningAmberRounded /> {t('rneNotVerified')}</span>}>
+              <div className="fields-grid">
+                <FieldValue label={t('rne')} value={orDash(general.data.rne ?? dossier.rne)} />
+                <FieldValue label={t('legalName')} value={orDash(general.data.legalName ?? dossier.companyName)} />
+                <FieldValue label={t('legalForm')} value={orDash(general.data.legalForm)} />
+                <FieldValue label={t('rneStatus')} value={orDash(general.data.rneStatus)} />
+                <FieldValue label={t('headOffice')} value={orDash(general.data.headOffice)} />
+                <FieldValue label={t('email')} value={orDash(general.data.email)} />
+                <FieldValue label={t('phone')} value={orDash(general.data.phone)} />
+                <FieldValue label={t('website')} value={orDash(general.data.website)} />
               </div>
-              <div className="panel detail-panel">
-                <PanelHeading title={t('cnss')} caption="CNSS · API" trailing={<span className="sync-label"><CheckCircleRounded /> {t('active')}</span>} />
-                <div className="fields-grid">
-                  <FieldValue label={t('cnss')} value="123456-78" />
-                  <FieldValue label={t('employees')} value={language === 'ar' ? '24 عاملاً' : language === 'fr' ? '24 salariés' : '24 employees'} />
-                </div>
-              </div>
-              <div className="panel detail-panel">
-                <PanelHeading title={t('contact')} caption={t('dataDemo')} />
-                <div className="fields-grid">
-                  <FieldValue label={t('email')} value={company.email} />
-                  <FieldValue label={t('phone')} value="+216 71 555 220" />
-                  <FieldValue label={t('website')} value="www.societetunisinneimport.tn" />
-                </div>
-              </div>
-            </>
+            </StepPanel>
           )}
           {companyTab === 'legal' && (
-            <div className="panel detail-panel">
-              <PanelHeading title={t('companyDocuments')} caption={t('dataDemo')} trailing={<span className="document-counter">2 / 2</span>} />
-              <DocumentRow name="statuts_societe.pdf" size="1.2 Mo" status="verified" />
-              <DocumentRow name="autorisation_bct.pdf" size="820 Ko" status="verified" />
-              <Divider />
-              <div className="fields-grid question-grid">
-                <FieldValue label={t('foreignShare')} value={`${t('yes')} · 12 %`} />
-                <FieldValue label={t('representative')} value="Marocaine" />
-                <FieldValue label={t('product')} value={language === 'ar' ? 'منتجات صناعية وغذائية' : language === 'fr' ? 'Produits industriels et agroalimentaires' : 'Industrial and food products'} />
+            <StepPanel title={t('stepLegal')} caption={t('stepLegalDesc')} step={legal}>
+              <div className="fields-grid">
+                <FieldValue label={t('foreignShare')} value={foreignShare} />
+                <FieldValue label={t('productTypes')} value={legal.data.productTypes.length ? legal.data.productTypes.join(', ') : '—'} />
+                <FieldValue label={t('manager')} value={orDash(legal.data.manager?.name)} />
+                <FieldValue label={t('nationality')} value={orDash(legal.data.manager?.nationality)} />
+                <FieldValue label={t('position')} value={orDash(legal.data.manager?.role)} />
               </div>
-            </div>
+              <PanelHeading title={t('companyDocuments')} />
+              <DocumentRow label={t('articles')} document={legal.data.articles} />
+              <DocumentRow label={t('traderCard')} document={legal.data.traderCard} />
+              {(legal.data.centralBankCertificate || legal.data.foreignParticipation !== false) && <DocumentRow label={t('centralBankCertificate')} document={legal.data.centralBankCertificate} />}
+            </StepPanel>
           )}
           {companyTab === 'sales' && (
-            <div className="panel detail-panel"><PanelHeading title={t('sales')} caption="2" />
-              <LocationCard title={`${t('sales')} 1`} governorate="Tunis" address="15, Rue du Lac Léman" postal="1053" manager="Sami Haddad" labels={{ address: t('salesAddress'), postalCode: t('postalCode'), manager: t('manager'), phone: t('phone') }} />
-              <LocationCard title={`${t('sales')} 2`} governorate="Sfax" address="Route de Tunis km 4" postal="3027" manager="Rim Kallel" labels={{ address: t('salesAddress'), postalCode: t('postalCode'), manager: t('manager'), phone: t('phone') }} />
-            </div>
+            <StepPanel title={t('stepSales')} caption={t('stepSalesDesc')} step={sales} trailing={<span className="document-counter">{sales.data.length}</span>}>
+              {sales.data.length
+                ? sales.data.map((location, index) => <LocationCard key={index} title={`${t('sales')} ${index + 1}`} location={location} />)
+                : <EmptyState icon={<StorefrontRounded />} text={t('noSalesPoints')} />}
+            </StepPanel>
           )}
           {companyTab === 'storage' && (
-            <div className="panel detail-panel"><PanelHeading title={t('storage')} caption="1" />
-              <LocationCard title={`${t('store')} 1`} governorate="Ben Arous" address="Zone industrielle, lot 12" postal="2013" manager="Hatem Jlassi" labels={{ address: t('salesAddress'), postalCode: t('postalCode'), manager: t('manager'), phone: t('phone') }} />
-              <DocumentRow name="contrat_location.pdf" size="540 Ko" status="verified" />
-            </div>
+            <StepPanel title={t('stepStorage')} caption={t('stepStorageDesc')} step={storage} trailing={<span className="document-counter">{storage.data.length}</span>}>
+              {storage.data.length
+                ? storage.data.map((warehouse, index) => (
+                  <LocationCard key={index} title={`${t('store')} ${index + 1}`} location={warehouse} icon={<WarehouseRounded />}>
+                    <div className="location-grid location-extra">
+                      <FieldValue label={t('warehouseType')} value={warehouse.rented === null ? '—' : warehouse.rented ? t('rented') : t('owned')} />
+                    </div>
+                    {(warehouse.rented || warehouse.leaseContract) && <DocumentRow label={t('contract')} document={warehouse.leaseContract} />}
+                  </LocationCard>
+                ))
+                : <EmptyState icon={<WarehouseRounded />} text={t('noStorage')} />}
+            </StepPanel>
           )}
           {companyTab === 'delegates' && (
-            <div className="panel detail-panel"><PanelHeading title={t('delegates')} caption="3" />
-              <div className="table-scroll"><table className="data-table"><thead><tr><th>{t('contact')}</th><th>{t('email')}</th><th>{t('role')}</th><th>{t('decision')}</th></tr></thead>
-                <tbody>
-                  {[
-                    ['Sami Ben Ali', 'sami@example.com', t('delegateIT'), 'active'],
-                    ['Leyla Trabelsi', 'leyla@example.com', t('delegateLogistics'), 'active'],
-                    ['Moez Gharbi', 'moez@example.com', t('delegateAccountant'), 'pending'],
-                  ].map(([name, email, role, status]) => <tr key={email}><td><strong className="table-primary">{name}</strong></td><td>{email}</td><td>{role}</td><td><StatusPill status={status === 'active' ? 'verified' : 'waiting'} /></td></tr>)}
-                </tbody></table></div>
-              <div className="representative-card"><Avatar className="delegate-avatar">FB</Avatar><div><small>{t('representative')}</small><strong>Foulen Ben Foulen</strong><span>{t('manager')} · {t('mobileIdCertified')}</span></div><Chip size="small" color="success" label={t('verified')} /></div>
-            </div>
+            <StepPanel title={t('stepDelegates')} caption={t('stepDelegatesDesc')} step={delegates} trailing={<span className="document-counter">{delegates.data.length}</span>}>
+              {delegates.data.length
+                ? (
+                  <div className="table-scroll"><table className="data-table">
+                    <thead><tr><th>{t('fullName')}</th><th>{t('email')}</th><th>{t('phone')}</th><th>{t('position')}</th><th>{t('documentStatus')}</th></tr></thead>
+                    <tbody>{delegates.data.map((delegate, index) => (
+                      <tr key={index}><td><strong className="table-primary">{orDash(delegate.name)}</strong></td><td>{orDash(delegate.email)}</td><td>{orDash(delegate.phone)}</td><td>{orDash(delegate.role)}</td><td>{orDash(delegate.status)}</td></tr>
+                    ))}</tbody>
+                  </table></div>
+                )
+                : <EmptyState icon={<GroupsRounded />} text={t('noDelegates')} />}
+            </StepPanel>
           )}
           {companyTab === 'decision' && (
             <div className="panel detail-panel decision-panel">
-              <PanelHeading title={t('decisionTitle')} caption={t('ministry')} trailing={<StatusPill status={company.status} />} />
-              <div className="decision-summary"><span className="decision-icon"><ShieldRounded /></span><div><strong>{company.name}</strong><p>{t('decisionHint')}</p></div></div>
-              <div className="automatic-checks"><strong>{language === 'ar' ? 'الفحوصات الآلية' : language === 'fr' ? 'Contrôles automatiques' : 'Automated checks'}</strong>
-                <span><CheckCircleRounded /> {t('rneStatus')} · {t('active')}</span><span><CheckCircleRounded /> {t('cnss')} · {t('active')}</span><span><CheckCircleRounded /> {t('representative')} · {t('verified')}</span>
+              <PanelHeading title={t('decisionTitle')} caption={t('ministry')} trailing={<StatusPill status={dossier.status} />} />
+              <div className="decision-summary"><span className="decision-icon"><ShieldRounded /></span><div><strong>{dossier.companyName ?? dossier.uuid}</strong><p>{t('decisionHint')}</p></div></div>
+              <div className="dossier-steps-summary">
+                <strong>{t('stepsSummary')}</strong>
+                <ol>
+                  {stepOrder.map(({ key, label }) => {
+                    const step = dossier.steps[key]
+                    return (
+                      <li key={key}>
+                        <span className="step-summary-name">{t(label)}</span>
+                        {step.present ? <StatusPill status={step.status} /> : <small className="step-summary-missing">{t('stepMissing')}</small>}
+                        {step.motif && <small className="step-summary-motif">{t('stepMotif')}: {step.motif}</small>}
+                      </li>
+                    )
+                  })}
+                </ol>
               </div>
-              {dossierLocked && <Alert severity={company.status === 'changes' ? 'warning' : 'info'} className="decision-locked">{company.status === 'changes' ? t('decisionLockedChanges') : t('decisionLockedFinal')}</Alert>}
+              {dossierLocked && <Alert severity={dossier.status === 'changes' ? 'warning' : 'info'} className="decision-locked">{dossier.status === 'changes' ? t('decisionLockedChanges') : t('decisionLockedFinal')}</Alert>}
               <div className="decision-actions">
-                <Button variant="contained" disabled={dossierLocked} onClick={() => openDossierDecision('validate')} startIcon={<CheckCircleRounded />}>{t('agentValidate')}</Button>
-                <Button variant="outlined" color="warning" disabled={dossierLocked} onClick={() => openDossierDecision('correct')} startIcon={<DescriptionRounded />}>{t('agentCorrect')}</Button>
-                <Button variant="text" color="error" disabled={dossierLocked} onClick={() => openDossierDecision('reject')} startIcon={<CloseRounded />}>{t('agentReject')}</Button>
+                <Button variant="contained" disabled={dossierLocked} onClick={() => setDecisionDialog('validate')} startIcon={<CheckCircleRounded />}>{t('agentValidate')}</Button>
+                <Button variant="outlined" color="warning" disabled={dossierLocked} onClick={() => setDecisionDialog('correct')} startIcon={<DescriptionRounded />}>{t('agentCorrect')}</Button>
+                <Button variant="text" color="error" disabled={dossierLocked} onClick={() => setDecisionDialog('reject')} startIcon={<CloseRounded />}>{t('agentReject')}</Button>
               </div>
             </div>
           )}
@@ -154,29 +257,43 @@ export function CompanyDetailPage({ company, onNavigate, onStatusChange, notify 
           <div className="panel aside-panel">
             <div className="aside-section-title"><span className="aside-title-icon"><ShieldRounded /></span><div><small>{t('institution')}</small><strong>{t('ministry')}</strong></div></div>
             <Divider />
-            <div className="aside-info-row"><span>{t('companyState')}</span><StatusPill status={company.status} /></div>
-            <div className="aside-info-row"><span>{t('submitted')}</span><strong>{company.submitted}</strong></div>
-            <div className="aside-info-row"><span>{t('dataDemo')}</span><strong>RNE · CNSS</strong></div>
+            <div className="aside-info-row"><span>{t('companyState')}</span><StatusPill status={dossier.status} /></div>
+            <div className="aside-info-row"><span>{t('submitted')}</span><strong>{formatDate(dossier.submittedAt)}</strong></div>
+            <div className="aside-info-row aside-uuid"><span>{t('dossierUuid')}</span><strong className="mono">{dossier.uuid}</strong></div>
             <div className="aside-note"><HelpOutlineRounded /><span>{t('decisionHint')}</span></div>
-          </div>
-          <div className="panel aside-panel help-panel">
-            <span className="help-shield"><ShieldRounded /></span><strong>{language === 'ar' ? 'بيانات محمية' : language === 'fr' ? 'Périmètre sécurisé' : 'Secure scope'}</strong>
-            <p>{t('restrictedData')}</p>
           </div>
         </aside>
       </div>
       {decisionDialog && (
         <DossierDecisionDialog
           kind={decisionDialog}
-          company={company}
+          dossier={dossier}
           onClose={() => setDecisionDialog(null)}
           onDecided={(status, message) => {
-            onStatusChange(company.id, status)
-            notify(message)
             setDecisionDialog(null)
+            onDecided(status, message)
           }}
         />
       )}
     </>
+  )
+}
+
+function StepPanel<Data>({ title, caption, step, trailing, children }: { title: string; caption: string; step: DossierStepView<Data>; trailing?: ReactNode; children: ReactNode }) {
+  const { t } = useI18n()
+  return (
+    <div className="panel detail-panel">
+      <PanelHeading title={title} caption={caption} trailing={trailing} />
+      {step.present
+        ? (
+          <div className="step-status-row">
+            <span>{t('stepStatus')}</span>
+            <StatusPill status={step.status} />
+            {step.motif && <Alert severity="warning" className="step-motif"><strong>{t('stepMotif')}:</strong> {step.motif}</Alert>}
+          </div>
+        )
+        : <Alert severity="info" className="step-motif">{t('stepMissing')}</Alert>}
+      {children}
+    </div>
   )
 }
