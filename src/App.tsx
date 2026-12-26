@@ -7,7 +7,9 @@ import {
   Alert,
   Avatar,
   Button,
+  Checkbox,
   Chip,
+  CircularProgress,
   CssBaseline,
   Dialog,
   DialogActions,
@@ -15,6 +17,7 @@ import {
   DialogTitle,
   Divider,
   FormControl,
+  FormControlLabel,
   IconButton,
   InputAdornment,
   MenuItem,
@@ -58,6 +61,14 @@ import {
   WarningAmberRounded,
 } from '@mui/icons-material'
 import { messages, statusLabels, type Language, type MessageKey } from './i18n'
+import {
+  ApiError,
+  DOSSIER_STEP_CODES,
+  corrigerDossier,
+  rejeterDossier,
+  validerDossier,
+  type DossierStepCode,
+} from './api/agentDossiers'
 import './App.css'
 
 type Status = keyof (typeof statusLabels)['en']
@@ -67,12 +78,27 @@ type OperationTab = 'overview' | 'products' | 'history'
 
 type CompanyRecord = {
   id: string
+  uuid: string
   name: string
   rne: string
   submitted: string
   status: Status
   email: string
 }
+
+type DossierDecisionDialog = 'validate' | 'reject' | 'correct'
+
+type DossierApiError = { status: number | null; detail: string }
+
+const dossierStepLabels: Record<DossierStepCode, { label: MessageKey; description: MessageKey }> = {
+  INFOS_GENERALES: { label: 'stepGeneral', description: 'stepGeneralDesc' },
+  INFOS_JURIDIQUES: { label: 'stepLegal', description: 'stepLegalDesc' },
+  POINTS_VENTE: { label: 'stepSales', description: 'stepSalesDesc' },
+  DEPOTS_STOCKAGE: { label: 'stepStorage', description: 'stepStorageDesc' },
+  DELEGUES: { label: 'stepDelegates', description: 'stepDelegatesDesc' },
+}
+
+const lockedDossierStatuses: Status[] = ['verified', 'rejected', 'changes']
 
 type OperationRecord = {
   id: string
@@ -86,13 +112,14 @@ type OperationRecord = {
   assigned: boolean
 }
 
+// Placeholder dossier UUIDs: replace with the backend's identifiers once dossiers are loaded from the API.
 const initialCompanies: CompanyRecord[] = [
-  { id: 'sti', name: "STÉ TUNISIENNE D'IMPORT", rne: '1234567A', submitted: '30/09/2026', status: 'toReview', email: 'contact@societe.tn' },
-  { id: 'agro', name: 'AGRO DISTRIBUTION SUARL', rne: '7777777E', submitted: '29/09/2026', status: 'toReview', email: 'contact@agro.tn' },
-  { id: 'def', name: 'STE DEF', rne: '3333333B', submitted: '27/09/2026', status: 'inProgress', email: 'bureau@def.tn' },
-  { id: 'ghi', name: 'STE GHI', rne: '4444444D', submitted: '25/09/2026', status: 'changes', email: 'contact@ghi.tn' },
-  { id: 'medimport', name: 'MEDIMPORT SARL', rne: '5555555C', submitted: '12/09/2026', status: 'verified', email: 'info@medimport.tn' },
-  { id: 'abc', name: 'STE ABC', rne: '2222222A', submitted: '05/09/2026', status: 'rejected', email: 'admin@abc.tn' },
+  { id: 'sti', uuid: '3f2b8c1e-6a4d-4f0b-9c21-7e5d8a1b2c01', name: "STÉ TUNISIENNE D'IMPORT", rne: '1234567A', submitted: '30/09/2026', status: 'toReview', email: 'contact@societe.tn' },
+  { id: 'agro', uuid: '3f2b8c1e-6a4d-4f0b-9c21-7e5d8a1b2c02', name: 'AGRO DISTRIBUTION SUARL', rne: '7777777E', submitted: '29/09/2026', status: 'toReview', email: 'contact@agro.tn' },
+  { id: 'def', uuid: '3f2b8c1e-6a4d-4f0b-9c21-7e5d8a1b2c03', name: 'STE DEF', rne: '3333333B', submitted: '27/09/2026', status: 'inProgress', email: 'bureau@def.tn' },
+  { id: 'ghi', uuid: '3f2b8c1e-6a4d-4f0b-9c21-7e5d8a1b2c04', name: 'STE GHI', rne: '4444444D', submitted: '25/09/2026', status: 'changes', email: 'contact@ghi.tn' },
+  { id: 'medimport', uuid: '3f2b8c1e-6a4d-4f0b-9c21-7e5d8a1b2c05', name: 'MEDIMPORT SARL', rne: '5555555C', submitted: '12/09/2026', status: 'verified', email: 'info@medimport.tn' },
+  { id: 'abc', uuid: '3f2b8c1e-6a4d-4f0b-9c21-7e5d8a1b2c06', name: 'STE ABC', rne: '2222222A', submitted: '05/09/2026', status: 'rejected', email: 'admin@abc.tn' },
 ]
 
 const initialOperations: OperationRecord[] = [
@@ -165,11 +192,18 @@ function App() {
   const [companySearch, setCompanySearch] = useState('')
   const [operationSearch, setOperationSearch] = useState('')
   const [decisionFilter, setDecisionFilter] = useState('all')
-  const [dialog, setDialog] = useState<'export' | 'company' | 'opinion' | 'correction' | 'final' | null>(null)
+  const [dialog, setDialog] = useState<'export' | DossierDecisionDialog | 'opinion' | 'correction' | 'final' | null>(null)
   const [dialogChoice, setDialogChoice] = useState<Status>('verified')
   const [correctionReason, setCorrectionReason] = useState('documents')
   const [correctionNote, setCorrectionNote] = useState('')
   const [snackbar, setSnackbar] = useState('')
+  const [decisionComment, setDecisionComment] = useState('')
+  const [rejectReason, setRejectReason] = useState('')
+  const [rejectReasonTouched, setRejectReasonTouched] = useState(false)
+  const [rejectConfirming, setRejectConfirming] = useState(false)
+  const [correctionSteps, setCorrectionSteps] = useState<Partial<Record<DossierStepCode, string>>>({})
+  const [submitting, setSubmitting] = useState(false)
+  const [apiError, setApiError] = useState<DossierApiError | null>(null)
   const [authenticated, setAuthenticated] = useState(true)
 
   const rtl = language === 'ar'
@@ -232,11 +266,81 @@ function App() {
     setPage('operation-detail')
   }
 
+  const selectedCorrectionSteps = DOSSIER_STEP_CODES.filter((code) => correctionSteps[code] !== undefined)
+  const correctionValid = selectedCorrectionSteps.length > 0 && selectedCorrectionSteps.every((code) => (correctionSteps[code] ?? '').trim() !== '')
+  const dossierLocked = lockedDossierStatuses.includes(currentCompany.status)
+
+  const openDossierDecision = (kind: DossierDecisionDialog) => {
+    setDecisionComment('')
+    setRejectReason('')
+    setRejectReasonTouched(false)
+    setRejectConfirming(false)
+    setCorrectionSteps({})
+    setApiError(null)
+    setDialog(kind)
+  }
+
+  const closeDialog = () => {
+    if (submitting) return
+    setDialog(null)
+  }
+
+  const toggleCorrectionStep = (code: DossierStepCode, checked: boolean) => {
+    setCorrectionSteps((steps) => {
+      const next = { ...steps }
+      if (checked) next[code] = steps[code] ?? ''
+      else delete next[code]
+      return next
+    })
+  }
+
+  const describeApiError = ({ status }: DossierApiError) => {
+    if (status === null) return t('apiErrorNetwork')
+    if (status === 400 || status === 422) return t('apiErrorBadRequest')
+    if (status === 401 || status === 403) return t('apiErrorForbidden')
+    if (status === 404) return t('apiErrorNotFound')
+    if (status === 409) return t('apiErrorConflict')
+    return t('apiErrorServer').replace('{status}', String(status))
+  }
+
+  const submitDossierDecision = async () => {
+    if (submitting || (dialog !== 'validate' && dialog !== 'reject' && dialog !== 'correct')) return
+    if (dialog === 'reject' && !rejectReason.trim()) return
+    if (dialog === 'correct' && !correctionValid) return
+    const { id, uuid } = currentCompany
+    setSubmitting(true)
+    setApiError(null)
+    try {
+      let nextStatus: Status
+      let message: MessageKey
+      if (dialog === 'validate') {
+        await validerDossier(uuid, decisionComment)
+        nextStatus = 'verified'
+        message = 'dossierValidated'
+      } else if (dialog === 'reject') {
+        await rejeterDossier(uuid, rejectReason)
+        nextStatus = 'rejected'
+        message = 'dossierRejected'
+      } else {
+        await corrigerDossier(uuid, {
+          etapes: selectedCorrectionSteps.map((etape) => ({ etape, motif: correctionSteps[etape] ?? '' })),
+          commentaire: decisionComment,
+        })
+        nextStatus = 'changes'
+        message = 'dossierSentBack'
+      }
+      setCompanies((rows) => rows.map((row) => row.id === id ? { ...row, status: nextStatus } : row))
+      setSnackbar(t(message))
+      setDialog(null)
+    } catch (error) {
+      setApiError(error instanceof ApiError ? { status: error.status, detail: error.message } : { status: null, detail: '' })
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   const saveAction = () => {
-    if (dialog === 'company') {
-      setCompanies((rows) => rows.map((row) => row.id === companyId ? { ...row, status: dialogChoice } : row))
-      setSnackbar(t('decisionSaved'))
-    } else if (dialog === 'opinion') {
+    if (dialog === 'opinion') {
       setOperations((rows) => rows.map((row) => row.id === operationId ? { ...row, opinion: dialogChoice, status: 'inProgress' } : row))
       setSnackbar(t('decisionSaved'))
     } else if (dialog === 'correction') {
@@ -582,10 +686,11 @@ function App() {
               <div className="automatic-checks"><strong>{language === 'ar' ? 'الفحوصات الآلية' : language === 'fr' ? 'Contrôles automatiques' : 'Automated checks'}</strong>
                 <span><CheckCircleRounded /> {t('rneStatus')} · {t('active')}</span><span><CheckCircleRounded /> {t('cnss')} · {t('active')}</span><span><CheckCircleRounded /> {t('representative')} · {t('verified')}</span>
               </div>
+              {dossierLocked && <Alert severity={currentCompany.status === 'changes' ? 'warning' : 'info'} className="decision-locked">{currentCompany.status === 'changes' ? t('decisionLockedChanges') : t('decisionLockedFinal')}</Alert>}
               <div className="decision-actions">
-                <Button variant="contained" onClick={() => { setDialogChoice('verified'); setDialog('company') }} startIcon={<CheckCircleRounded />}>{t('verified')}</Button>
-                <Button variant="outlined" color="warning" onClick={() => { setDialogChoice('changes'); setDialog('company') }} startIcon={<DescriptionRounded />}>{t('correction')}</Button>
-                <Button variant="text" color="error" onClick={() => { setDialogChoice('rejected'); setDialog('company') }}>{t('reject')}</Button>
+                <Button variant="contained" disabled={dossierLocked} onClick={() => openDossierDecision('validate')} startIcon={<CheckCircleRounded />}>{t('agentValidate')}</Button>
+                <Button variant="outlined" color="warning" disabled={dossierLocked} onClick={() => openDossierDecision('correct')} startIcon={<DescriptionRounded />}>{t('agentCorrect')}</Button>
+                <Button variant="text" color="error" disabled={dossierLocked} onClick={() => openDossierDecision('reject')} startIcon={<CloseRounded />}>{t('agentReject')}</Button>
               </div>
             </div>
           )}
@@ -754,6 +859,101 @@ function App() {
           <DialogTitle className="modal-title">{t('exportReady')}<IconButton onClick={() => setDialog(null)}><CloseRounded /></IconButton></DialogTitle>
           <DialogContent><div className="export-modal-icon"><DownloadRounded /></div><p className="modal-copy">{t('exportDescription')}</p><div className="export-summary"><span>{t('period')}</span><strong>01/10/2026 — 21/10/2026</strong><span>{t('scope')}</span><strong>{t('ministry')}</strong></div></DialogContent>
           <DialogActions><Button onClick={() => setDialog(null)}>{t('close')}</Button><Button variant="contained" startIcon={<DownloadRounded />} onClick={exportCsv}>{t('download')}</Button></DialogActions>
+        </Dialog>
+      )
+    }
+    if (dialog === 'validate' || dialog === 'reject' || dialog === 'correct') {
+      const progress = <CircularProgress size={14} color="inherit" />
+      const errorAlert = apiError && (
+        <Alert severity="error" className="dossier-api-error">
+          {describeApiError(apiError)}
+          {apiError.detail && <small className="dossier-api-detail">{t('serverMessage')}: {apiError.detail}</small>}
+        </Alert>
+      )
+      const title = dialog === 'validate' ? t('validateTitle') : dialog === 'reject' ? t('rejectTitle') : t('correctTitle')
+      const commentField = (
+        <>
+          <label className="modal-field-label" htmlFor="dossier-comment">{t('commentLabel')}</label>
+          <TextField id="dossier-comment" fullWidth multiline minRows={2} disabled={submitting} placeholder={t('commentPlaceholder')} value={decisionComment} onChange={(event) => setDecisionComment(event.target.value)} />
+        </>
+      )
+      return (
+        <Dialog open onClose={closeDialog} fullWidth maxWidth="sm">
+          <DialogTitle className="modal-title">{title}<IconButton onClick={closeDialog} disabled={submitting} aria-label={t('close')}><CloseRounded /></IconButton></DialogTitle>
+          <DialogContent>
+            <p className="modal-copy"><strong>{currentCompany.name}</strong> · {t('rne')} {currentCompany.rne}</p>
+            {dialog === 'validate' && <>
+              <p className="modal-copy">{t('validateHint')}</p>
+              {commentField}
+            </>}
+            {dialog === 'reject' && (rejectConfirming ? <>
+              <Alert severity="error" icon={<WarningAmberRounded />}>{t('rejectConfirmQuestion')}<small className="dossier-api-detail">{t('rejectWarning')}</small></Alert>
+              <label className="modal-field-label">{t('rejectReasonLabel')}</label>
+              <blockquote className="reject-reason-quote">{rejectReason.trim()}</blockquote>
+            </> : <>
+              <Alert severity="warning" icon={<WarningAmberRounded />}>{t('rejectWarning')}</Alert>
+              <label className="modal-field-label" htmlFor="reject-reason">{t('rejectReasonLabel')}</label>
+              <TextField
+                id="reject-reason"
+                fullWidth
+                multiline
+                minRows={3}
+                required
+                placeholder={t('rejectReasonPlaceholder')}
+                value={rejectReason}
+                onChange={(event) => setRejectReason(event.target.value)}
+                onBlur={() => setRejectReasonTouched(true)}
+                error={rejectReasonTouched && !rejectReason.trim()}
+                helperText={rejectReasonTouched && !rejectReason.trim() ? t('rejectReasonRequired') : ' '}
+              />
+            </>)}
+            {dialog === 'correct' && <>
+              <p className="modal-copy">{t('correctHint')}</p>
+              <label className="modal-field-label">{t('stepsLabel')}</label>
+              <div className="correction-steps">
+                {DOSSIER_STEP_CODES.map((code, index) => {
+                  const checked = correctionSteps[code] !== undefined
+                  const motif = correctionSteps[code] ?? ''
+                  return (
+                    <div className={`correction-step ${checked ? 'checked' : ''}`} key={code}>
+                      <FormControlLabel
+                        disabled={submitting}
+                        control={<Checkbox size="small" checked={checked} onChange={(event) => toggleCorrectionStep(code, event.target.checked)} />}
+                        label={<span className="correction-step-copy"><strong>{index + 1}. {t(dossierStepLabels[code].label)}</strong><small>{t(dossierStepLabels[code].description)}</small></span>}
+                      />
+                      {checked && (
+                        <TextField
+                          fullWidth
+                          size="small"
+                          required
+                          multiline
+                          disabled={submitting}
+                          label={t('stepReasonLabel')}
+                          placeholder={t('stepReasonPlaceholder')}
+                          value={motif}
+                          onChange={(event) => setCorrectionSteps((steps) => ({ ...steps, [code]: event.target.value }))}
+                          error={!motif.trim()}
+                          helperText={!motif.trim() ? t('stepReasonRequired') : ' '}
+                        />
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+              {!correctionValid && <p className="modal-copy correction-validation">{t('correctionSelectionHint')}</p>}
+              {commentField}
+            </>}
+            {errorAlert}
+          </DialogContent>
+          <DialogActions>
+            {dialog === 'reject' && rejectConfirming
+              ? <Button onClick={() => setRejectConfirming(false)} disabled={submitting}>{t('previous')}</Button>
+              : <Button onClick={closeDialog} disabled={submitting}>{t('cancel')}</Button>}
+            {dialog === 'validate' && <Button variant="contained" disabled={submitting} startIcon={submitting ? progress : <CheckCircleRounded />} onClick={submitDossierDecision}>{submitting ? t('submitting') : t('agentValidate')}</Button>}
+            {dialog === 'reject' && !rejectConfirming && <Button variant="contained" color="error" disabled={!rejectReason.trim()} onClick={() => { setApiError(null); setRejectConfirming(true) }}>{t('rejectContinue')}</Button>}
+            {dialog === 'reject' && rejectConfirming && <Button variant="contained" color="error" disabled={submitting || !rejectReason.trim()} startIcon={submitting ? progress : <CloseRounded />} onClick={submitDossierDecision}>{submitting ? t('submitting') : t('rejectConfirm')}</Button>}
+            {dialog === 'correct' && <Button variant="contained" color="warning" disabled={submitting || !correctionValid} startIcon={submitting ? progress : <DescriptionRounded />} onClick={submitDossierDecision}>{submitting ? t('submitting') : t('send')}</Button>}
+          </DialogActions>
         </Dialog>
       )
     }

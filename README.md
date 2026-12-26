@@ -9,7 +9,19 @@ npm install
 npm run dev
 ```
 
-Use the language buttons in the header to switch the interface. The demo includes dashboard reporting and CSV export, company dossier review, and import-operation assignment, product review, correction requests, decisions, and history. All records and actions are local sample data; no authentication or backend service is connected.
+Use the language buttons in the header to switch the interface. The demo includes dashboard reporting and CSV export, company dossier review, and import-operation assignment, product review, correction requests, decisions, and history. Records are local sample data and no authentication is connected; only the company dossier decisions below call the backend.
+
+## Backend API
+
+The agent's company dossier decisions (tab **My decision**) are sent to the backend. Set the base URL with `VITE_API_BASE_URL` (see `.env.example`; defaults to `http://localhost:8080`):
+
+| Button | Endpoint | Body |
+| --- | --- | --- |
+| Validate | `POST /api/agent/dossiers/{uuid}/valider` | `{ "commentaire": "..." }` (optional) |
+| Reject | `POST /api/agent/dossiers/{uuid}/rejeter` | `{ "motif": "..." }` (required, final) |
+| Request corrections | `POST /api/agent/dossiers/{uuid}/corriger` | `{ "etapes": [{ "etape": "POINTS_VENTE", "motif": "..." }], "commentaire": "..." }` |
+
+Step codes are defined in `src/api/agentDossiers.ts`. `INFOS_JURIDIQUES` and `POINTS_VENTE` are confirmed. `INFOS_GENERALES`, `DEPOTS_STOCKAGE` and `DELEGUES` are assumed and must be checked against the backend. The sample dossiers use placeholder UUIDs.
 
 ## Checks
 

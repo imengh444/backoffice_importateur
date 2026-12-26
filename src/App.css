@@ -424,6 +424,21 @@ button { font: inherit; }
 .choice-card strong { font-size: 9px; color: #596e61; }
 .choice-card.selected { border-color: #5c9a7c; background: #f0f7f3; box-shadow: 0 0 0 1px #5c9a7c inset; }
 .choice-card.selected svg { color: #36795d; }
+.decision-locked.MuiAlert-root { margin-bottom: 12px; font-size: 10px; }
+.correction-steps { display: grid; gap: 8px; }
+.correction-step { border: 1px solid #e5ece7; border-radius: 9px; padding: 6px 12px 4px; background: #fff; }
+.correction-step.checked { border-color: #d9b47a; background: #fdf9f2; }
+.correction-step .MuiFormControlLabel-root { align-items: flex-start; margin: 0; width: 100%; }
+.correction-step .MuiCheckbox-root { padding: 2px; margin-inline-end: 8px; }
+.correction-step-copy { display: grid; gap: 2px; padding-top: 3px; }
+.correction-step-copy strong { color: #3f5649; font-size: 10px; font-weight: 600; }
+.correction-step-copy small { color: #8b9890; font-size: 9px; line-height: 1.5; }
+.correction-step .MuiTextField-root { margin: 8px 0 0; }
+.correction-step .MuiInputLabel-root, .correction-step .MuiFormHelperText-root { font-size: 9px; }
+.correction-validation.modal-copy { margin: 8px 0 0; color: #bd8230; }
+.reject-reason-quote { margin: 0; padding: 10px 12px; border-inline-start: 3px solid #ba5d59; background: #faf3f2; border-radius: 6px; color: #53665b; font-size: 10px; white-space: pre-wrap; }
+.dossier-api-error.MuiAlert-root { margin-top: 14px; font-size: 10px; }
+.dossier-api-detail { display: block; margin-top: 4px; opacity: .85; }
 
 .login-root { background: #eef3f0; min-height: 100vh; position: relative; overflow: hidden; align-items: center; justify-content: center; padding: 30px; }
 .login-shell { width: 100%; max-width: 1050px; min-height: 590px; border-radius: 19px; background: #fff; display: grid; place-items: center; position: relative; overflow: hidden; box-shadow: 0 25px 80px rgba(17,63,53,.13); }
