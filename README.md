@@ -34,10 +34,17 @@ src/
   api/                 Backend client (agent dossier decisions)
   data/                Local sample data
   pages/               One file per menu page and detail view
-  components/          Shared UI widgets
-  components/layout/   Sidebar and Header
+  components/          Shared UI widgets (BrandLogo, LanguageSwitch, StatusPill…)
+  components/layout/   Header: navy top bar + horizontal navigation (☰ menu on mobile)
+  assets/logo.jpeg     Official Ministry of Commerce logo (also used as favicon from public/)
   components/dialogs/  Export, dossier decision and operation decision dialogs
 ```
+
+## Design
+
+The UI follows the logo-inspired palette: navy `#18263d` / `#24344f`, gold `#e6ad20` / `#fbf3d9`,
+red `#c73a32`, ink `#172033`, muted `#6d7481`, line `#e6e8ec`, surface `#f4f6f8` (CSS variables in
+`src/App.css`, MUI theme in `src/App.tsx`). Fonts: Manrope, with Noto Kufi Arabic first in RTL.
 
 ## Checks
 

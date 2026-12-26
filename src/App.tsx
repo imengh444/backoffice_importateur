@@ -9,7 +9,6 @@ import type { Language } from './i18n'
 import { I18nContext, createI18nValue } from './i18nContext'
 import type { OperationRecord, Page, Status } from './types'
 import { initialCompanies, initialOperations } from './data/sampleData'
-import { Sidebar } from './components/layout/Sidebar'
 import { Header } from './components/layout/Header'
 import { ExportDialog } from './components/dialogs/ExportDialog'
 import { DashboardPage } from './pages/DashboardPage'
@@ -48,19 +47,21 @@ function App() {
         direction: rtl ? 'rtl' : 'ltr',
         palette: {
           mode: 'light',
-          primary: { main: '#124c40', dark: '#0a342d', light: '#e8f1ed' },
-          secondary: { main: '#c79243' },
-          success: { main: '#32856c' },
-          warning: { main: '#bd8230' },
-          error: { main: '#ba5d59' },
-          background: { default: '#f5f7f6', paper: '#fff' },
-          text: { primary: '#20322e', secondary: '#77837f' },
+          primary: { main: '#18263d', dark: '#0f1a2c', light: '#24344f', contrastText: '#fff' },
+          secondary: { main: '#e6ad20', light: '#fbf3d9', contrastText: '#18263d' },
+          success: { main: '#16835d' },
+          warning: { main: '#8c6510', light: '#fbf3d9', contrastText: '#fff' },
+          error: { main: '#c73a32' },
+          info: { main: '#315d85' },
+          divider: '#e6e8ec',
+          background: { default: '#f4f6f8', paper: '#fff' },
+          text: { primary: '#172033', secondary: '#6d7481' },
         },
         typography: {
           fontFamily: rtl
-            ? '"Noto Sans Arabic", "Tahoma", sans-serif'
-            : '"Inter", "Segoe UI", Arial, sans-serif',
-          button: { textTransform: 'none', fontWeight: 600 },
+            ? '"Noto Kufi Arabic", "Manrope", Tahoma, sans-serif'
+            : '"Manrope", "Noto Kufi Arabic", "Segoe UI", Arial, sans-serif',
+          button: { textTransform: 'none', fontWeight: 700 },
         },
         shape: { borderRadius: 12 },
       }),
@@ -103,7 +104,7 @@ function App() {
     return (
       <I18nContext.Provider value={i18n}>
         <CacheProvider value={rtl ? rtlCache : ltrCache}>
-          <ThemeProvider theme={theme}><CssBaseline /><div className="app-root login-root" dir={rtl ? 'rtl' : 'ltr'}><LoginPage onLanguageChange={setLanguage} onSignIn={() => setAuthenticated(true)} /></div></ThemeProvider>
+          <ThemeProvider theme={theme}><CssBaseline /><div className={`app-root login-root ${rtl ? 'is-rtl' : ''}`} dir={rtl ? 'rtl' : 'ltr'}><LoginPage onLanguageChange={setLanguage} onSignIn={() => setAuthenticated(true)} /></div></ThemeProvider>
         </CacheProvider>
       </I18nContext.Provider>
     )
@@ -115,9 +116,8 @@ function App() {
         <ThemeProvider theme={theme}>
           <CssBaseline />
           <div className={`app-root ${rtl ? 'is-rtl' : ''}`} dir={rtl ? 'rtl' : 'ltr'}>
-            <Sidebar page={page} onNavigate={changePage} onOpenReports={() => setExportOpen(true)} onSignOut={() => setAuthenticated(false)} />
+            <Header page={page} onNavigate={changePage} onOpenReports={() => setExportOpen(true)} onLanguageChange={setLanguage} onSignOut={() => setAuthenticated(false)} />
             <div className="main-column">
-              <Header page={page} onLanguageChange={setLanguage} onSignOut={() => setAuthenticated(false)} />
               <main className="main-content">
                 <div className="demo-ribbon"><ShieldRounded /> {t('demo')} <span>·</span> {t('scope')}</div>
                 {page === 'dashboard' && <DashboardPage operations={operations} onNavigate={changePage} onOpenOperation={openOperation} onExport={() => setExportOpen(true)} />}
