@@ -23,6 +23,22 @@ The agent's company dossier decisions (tab **My decision**) are sent to the back
 
 Step codes are defined in `src/api/agentDossiers.ts`. `INFOS_JURIDIQUES` and `POINTS_VENTE` are confirmed. `INFOS_GENERALES`, `DEPOTS_STOCKAGE` and `DELEGUES` are assumed and must be checked against the backend. The sample dossiers use placeholder UUIDs.
 
+## Project structure
+
+```text
+src/
+  App.tsx              App shell: theme, RTL cache, navigation state, layout, snackbar
+  types.ts             Shared types (Status, Page, CompanyRecord, OperationRecord…)
+  i18n.ts              Translations (ar / fr / en)
+  i18nContext.ts       I18nContext and useI18n() hook (language, rtl, t)
+  api/                 Backend client (agent dossier decisions)
+  data/                Local sample data
+  pages/               One file per menu page and detail view
+  components/          Shared UI widgets
+  components/layout/   Sidebar and Header
+  components/dialogs/  Export, dossier decision and operation decision dialogs
+```
+
 ## Checks
 
 ```sh
