@@ -35,7 +35,7 @@ export function useDossier(uuid: string) {
 
   /** Shows the outcome of a decision straight away, until the refreshed dossier arrives. */
   const setStatus = useCallback((status: Status) => {
-    setState((previous) => previous.kind === 'ready' ? { ...previous, dossier: { ...previous.dossier, status } } : previous)
+    setState((previous) => previous.kind === 'ready' ? { ...previous, dossier: { ...previous.dossier, status: { status, code: null } } } : previous)
   }, [])
 
   return { state, reload, setStatus }

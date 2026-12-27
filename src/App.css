@@ -183,9 +183,34 @@ button { font: inherit; }
 .dossier-uuid-form .MuiFormHelperText-root { font-size: 9px; margin-inline: 2px; }
 .dossier-uuid-form .MuiButton-root.MuiButton-contained { color: #fff; border: 0; }
 .dossier-uuid-form .MuiButton-root.Mui-disabled { color: rgba(0,0,0,.38); }
+.status-filter-toolbar { background: var(--surface); }
+.status-filter.MuiFormControl-root { min-width: 260px; max-width: 420px; flex: 1; }
+.status-filter .MuiOutlinedInput-root { background: #fff; border-radius: 8px; font-size: 10px; color: #3d4451; }
+.status-filter .MuiSelect-select { padding-block: 9px; }
+.status-filter .MuiInputLabel-root { font-size: 11px; }
+.status-filter-toolbar .MuiButton-root.MuiButton-text { border: 0; min-height: 30px; }
+.api-filters-note { display: inline-flex; align-items: center; gap: 5px; flex-basis: 100%; color: #8b9098; font-size: 9px; }
+.api-filters-note svg { font-size: 13px; }
+.list-progress.MuiLinearProgress-root { height: 2px; }
+.list-state { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 26px 16px; color: #6d7481; font-size: 10px; }
+.list-state .MuiAlert-root { width: 100%; font-size: 10px; }
+.clickable-row { cursor: pointer; }
+.open-action-wrap { display: inline-flex; }
+.clickable-row:hover td { background: #fafbfc; }
+.list-pagination.MuiTablePagination-root { border-top: 1px solid #edeef1; color: #5d6472; }
+.list-pagination .MuiTablePagination-selectLabel, .list-pagination .MuiTablePagination-displayedRows { font-size: 10px; }
+.list-total { white-space: nowrap; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; direction: ltr; unicode-bidi: isolate; overflow-wrap: anywhere; }
 .is-rtl .flip-rtl { transform: scaleX(-1); }
 .status-unknown { color: #6d7481; }
+.status-active { background: #eaf5f0; border-color: #d3ebe0; color: #16835d; }
+.status-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; direction: ltr; unicode-bidi: isolate; }
+.sync-label.neutral { color: #6d7481; background: var(--surface); }
+.tab-badge { width: 6px; height: 6px; border-radius: 50%; border: 0; padding: 0; background: #b7bcc4; flex: 0 0 auto; }
+.tab-badge.status-verified, .tab-badge.status-active { background: #16835d; }
+.tab-badge.status-toReview, .tab-badge.status-waiting { background: var(--gold); }
+.tab-badge.status-inProgress { background: var(--navy-2); }
+.tab-badge.status-changes, .tab-badge.status-rejected { background: var(--red); }
 .dossier-state { display: grid; justify-items: center; gap: 12px; padding: 40px 20px; color: #6d7481; font-size: 12px; text-align: center; }
 .dossier-state .empty-state { padding: 10px 20px 0; }
 .dossier-state .dossier-load-error { width: 100%; text-align: start; font-size: 11px; }
@@ -271,6 +296,18 @@ button { font: inherit; }
 .document-row .status-pill { font-size: 7px; }
 .download-document { border: 0; background: transparent; color: #9096a1; display: flex; padding: 4px; cursor: pointer; }
 .download-document svg { font-size: 14px; }
+.download-document:disabled { cursor: not-allowed; opacity: .45; }
+.download-document-wrap { display: inline-flex; cursor: not-allowed; }
+.lease-missing.MuiAlert-root { margin-top: 10px; font-size: 9px; }
+.person-card { border: 1px solid #eaecf0; border-radius: 9px; padding: 12px; margin-bottom: 10px; }
+.person-card > .sync-label { margin-top: 10px; }
+.person-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.person-title strong { display: block; color: #424a58; font-size: 10px; }
+.person-title small { display: block; color: #878c95; font-size: 9px; margin-top: 3px; }
+.tag-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.tag { border: 1px solid var(--line); background: var(--surface); color: #4c5462; border-radius: 5px; padding: 4px 8px; font-size: 9px; }
+.muted-note { color: #8b9098; font-size: 9px; margin: 0 0 14px; }
+.table-secondary { display: block; color: #8b9098; font-size: 9px; margin-top: 2px; }
 .location-card { border: 1px solid #eaecf0; border-radius: 9px; padding: 12px; margin-bottom: 10px; }
 .location-title { display: flex; align-items: center; gap: 8px; padding-bottom: 11px; border-bottom: 1px solid #eff0f2; margin-bottom: 12px; }
 .location-icon { display: grid; place-items: center; width: 28px; height: 28px; color: #5a6881; background: #edf0f4; border-radius: 7px; }

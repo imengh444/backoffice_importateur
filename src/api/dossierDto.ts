@@ -1,101 +1,209 @@
-// Response of GET /api/agent/{uuid}/dossier.
-// ASSUMED CONTRACT: the backend has not published this shape yet. Every field is optional/nullable so that
-// a partial response still renders; adjust these types and `mapDossier` (dossierMapper.ts) once it is known.
-import type { DossierStepCode } from './agentDossiers'
-
-// VALIDE and REJETE are confirmed; SOUMIS, EN_COURS and A_CORRIGER are assumed.
-export type DossierStatutDto = 'SOUMIS' | 'EN_COURS' | 'A_CORRIGER' | 'VALIDE' | 'REJETE'
-
-// VALIDEE is confirmed; EN_ATTENTE, A_CORRIGER and REJETEE are assumed.
-export type EtapeStatutDto = 'EN_ATTENTE' | 'A_CORRIGER' | 'VALIDEE' | 'REJETEE'
+// Response of GET /api/agent/{uuid}/dossier: mirror of the backend Java records `DossierDetailDtos`.
+// JSON types: UUID → string, Instant → ISO-8601 date-time string, LocalDate → "YYYY-MM-DD", Long/int → number.
+// Fields are typed nullable because Java records may serialise any reference field as null.
 
 type Text = string | null
+/** ISO-8601 date-time (java.time.Instant). */
+type InstantString = string
+/** "YYYY-MM-DD" (java.time.LocalDate). */
+type LocalDateString = string
 
-export type DocumentDto = {
-  nom?: Text
-  url?: Text
+// Enum values are not published yet. Known values are listed; any other string is accepted and shown as is.
+type OpenEnum<Known extends string> = Known | (string & {})
+
+/** StatutDossier: VALIDE, REJETE and SOUMIS (list endpoint example) are confirmed. */
+export type StatutDossierDto = OpenEnum<'SOUMIS' | 'VALIDE' | 'REJETE'>
+/** EtapeDossier: INFOS_JURIDIQUES and POINTS_VENTE are confirmed. */
+export type EtapeDossierDto = OpenEnum<'INFOS_JURIDIQUES' | 'POINTS_VENTE'>
+/** StatutEtape: VALIDEE is confirmed. */
+export type StatutEtapeDto = OpenEnum<'VALIDEE'>
+/** StatusAccount: ACTIVE is confirmed. */
+export type StatusAccountDto = OpenEnum<'ACTIVE'>
+
+export type DossierDetailResponse = {
+  uuid: string
+  statut: StatutDossierDto | null
+  numeroSoumission: number
+  dateSoumission: InstantString | null
+  /** Status and reason of each step (tab badges, previous correction reasons). */
+  etapes: EtapeDecisionResponse[] | null
+  /** "Informations générales" tab. */
+  infosGenerales: InfosGeneralesResponse | null
+  /** "Dossier juridique" tab. */
+  dossierJuridique: DossierJuridiqueResponse | null
+  /** "Points de vente" tab. */
+  pointsVente: EmplacementResponse[] | null
+  /** "Points de stockage" tab. */
+  pointsStockage: DepotResponse[] | null
+  /** "Utilisateurs délégués" tab. */
+  utilisateurs: UtilisateursResponse | null
+}
+
+export type EtapeDecisionResponse = {
+  etape: EtapeDossierDto | null
+  ordre: number
+  libelle: Text
+  statut: StatutEtapeDto | null
+  /** Reason of the latest correction request, if any. */
+  commentaire: Text
+  dateDecision: InstantString | null
+}
+
+// ----------------------------------------------------- informations générales
+
+export type InfosGeneralesResponse = {
+  entrepriseUuid: Text
+  raisonSociale: Text
+  nomCommercial: Text
+  matriculeFiscale: Text
+  numRegistre: Text
+  rne: RneResponse | null
+  cnss: CnssResponse | null
+  coordonnees: CoordonneesResponse | null
+}
+
+/** "Données RNE (API)" block. */
+export type RneResponse = {
+  /** Last RNE synchronisation (null: never verified). */
+  synchroniseLe: InstantString | null
+  /** Not stored yet: always null for now. */
+  formeJuridique: Text
+  /** Not stored yet: always null for now. */
+  statutRne: Text
+  /** Not stored yet: always null for now. */
+  dirigeant: Text
+  adresseSiegeFr: Text
+  adresseSiegeAr: Text
+}
+
+/** "Affiliation CNSS (API)" block. Not stored yet: every field is null for now. */
+export type CnssResponse = {
+  synchroniseLe: InstantString | null
+  numeroAffiliation: Text
+  statutAffiliation: Text
+  effectifDeclare: number | null
+}
+
+/** "Coordonnées (saisies par l'importateur)" block. */
+export type CoordonneesResponse = {
+  email: Text
+  telephone: Text
+  siteWeb: Text
+  adresse: Text
+  ville: Text
+  codePostal: Text
+}
+
+// ------------------------------------------------------------ dossier juridique
+
+export type DossierJuridiqueResponse = {
+  statuts: DocumentResponse | null
+  participationEtrangere: Text
+  participationSuperieure50: Text
+  nationaliteGerant: Text
+  autorisationBanqueCentrale: DocumentResponse | null
+  carteCommercant: DocumentResponse | null
+  typesProduits: string[] | null
+  /** "Départements sélectionnés" (INSSPA, Commerce, Industrie…). */
+  departements: string[] | null
+}
+
+/** Attachment. `code` identifies it for the (not yet specified) download API; there is no URL. */
+export type DocumentResponse = {
+  code: Text
+  nom: Text
+  contentType: Text
   /** Size in bytes. */
-  taille?: number | null
+  taille: number | null
 }
 
-export type InfosGeneralesDto = {
-  rne?: Text
-  raisonSociale?: Text
-  formeJuridique?: Text
-  statutRne?: Text
-  /** Result of the check against the RNE (National Business Register). */
-  verifieRne?: boolean | null
-  adresseSiege?: Text
-  email?: Text
-  telephone?: Text
-  siteWeb?: Text
+// ----------------------------------------------- points de vente / de stockage
+
+export type EmplacementResponse = {
+  uuid: Text
+  gouvernorat: Text
+  delegation: Text
+  localite: Text
+  adresse: Text
+  codePostal: Text
+  nomResponsable: Text
+  cinResponsable: Text
+  telephoneResponsable: Text
 }
 
-export type GerantDto = {
-  nom?: Text
-  prenom?: Text
-  nationalite?: Text
-  fonction?: Text
+export type DepotResponse = EmplacementResponse & {
+  typeDepot: Text
+  /** "Entrepôt loué". */
+  enLocation: boolean
+  /** null when the warehouse is not rented or when the contract is missing. */
+  contratLocation: DocumentResponse | null
 }
 
-export type InfosJuridiquesDto = {
-  participationEtrangere?: boolean | null
-  /** Foreign shareholding, in percent. */
-  tauxParticipationEtrangere?: number | null
-  gerant?: GerantDto | null
-  typesProduits?: string[] | null
-  statuts?: DocumentDto | null
-  carteCommercant?: DocumentDto | null
-  /** Only required in some cases. */
-  attestationBanqueCentrale?: DocumentDto | null
+// ------------------------------------------------------------- utilisateurs
+
+export type UtilisateursResponse = {
+  representantsLegaux: RepresentantLegalResponse[] | null
+  delegues: DelegueResponse[] | null
 }
 
-export type LieuDto = {
-  gouvernorat?: Text
-  adresse?: Text
-  codePostal?: Text
-  responsable?: Text
-  telephone?: Text
+export type RepresentantLegalResponse = {
+  uuid: Text
+  nomPrenomLatin: Text
+  nomPrenomArabe: Text
+  fonction: Text
+  email: Text
+  telephone: Text
+  statut: StatusAccountDto | null
+  /** true: certified identity (Mobile ID / e-Hawiya); false: passport to be checked. */
+  identiteCertifiee: boolean
+  nationalite: Text
+  numeroPasseport: Text
+  passeport: DocumentResponse | null
 }
 
-export type PointVenteDto = LieuDto
-
-export type DepotStockageDto = LieuDto & {
-  loue?: boolean | null
-  /** Required when the warehouse is rented. */
-  contratLocation?: DocumentDto | null
+export type DelegueResponse = {
+  uuid: Text
+  nomPrenomLatin: Text
+  nomPrenomArabe: Text
+  email: Text
+  /** "Poste". */
+  fonction: Text
+  /** "Statut": ACTIVE, … */
+  statut: StatusAccountDto | null
+  dateDebut: LocalDateString | null
+  dateFin: LocalDateString | null
 }
 
-export type DelegueDto = {
-  nom?: Text
-  prenom?: Text
-  email?: Text
-  telephone?: Text
-  fonction?: Text
-  statut?: Text
+// ------------------------------------------------- GET /api/agent/dossiers (list)
+
+/** Row of the agent dossier list (backend record `DossierResumeResponse`). */
+export type DossierResumeResponse = {
+  /** null when the dossier has never been opened. */
+  uuid: string | null
+  /** Never null, but it is the company id, not the dossier id. */
+  entrepriseUuid: string
+  raisonSociale: Text
+  matriculeFiscale: Text
+  statut: StatutDossierDto | null
+  numeroSoumission: number
+  dateSoumission: InstantString | null
 }
 
-type EtapeBaseDto<Code extends DossierStepCode, Donnees> = {
-  etape: Code
-  statut?: EtapeStatutDto | string | null
-  /** Correction reason sent by the agent, when the step was sent back. */
-  motif?: Text
-  donnees?: Donnees | null
+/** Spring Data `Page`, classic serialisation (PageImpl). */
+export type SpringPageDto<T> = {
+  content: T[]
+  totalElements: number
+  totalPages: number
+  number: number
+  size: number
+  numberOfElements?: number
+  first?: boolean
+  last?: boolean
+  empty?: boolean
 }
 
-export type EtapeDto =
-  | EtapeBaseDto<'INFOS_GENERALES', InfosGeneralesDto>
-  | EtapeBaseDto<'INFOS_JURIDIQUES', InfosJuridiquesDto>
-  | EtapeBaseDto<'POINTS_VENTE', PointVenteDto[]>
-  | EtapeBaseDto<'DEPOTS_STOCKAGE', DepotStockageDto[]>
-  | EtapeBaseDto<'DELEGUES', DelegueDto[]>
-
-export type DossierDto = {
-  uuid?: Text
-  statut?: DossierStatutDto | string | null
-  /** ISO 8601 date or date-time. */
-  dateSoumission?: Text
-  raisonSociale?: Text
-  rne?: Text
-  etapes?: EtapeDto[] | null
+/** Spring Boot 3.3+ `PagedModel` serialisation (VIA_DTO). */
+export type SpringPagedModelDto<T> = {
+  content: T[]
+  page: { size: number; number: number; totalElements: number; totalPages: number }
 }

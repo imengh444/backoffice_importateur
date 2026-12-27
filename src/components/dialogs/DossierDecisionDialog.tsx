@@ -7,27 +7,26 @@ import {
 } from '@mui/icons-material'
 import { useState } from 'react'
 import { useI18n } from '../../i18nContext'
-import type { MessageKey } from '../../i18n'
+import { dossierTabMessages } from '../../dossierSteps'
+import { DOSSIER_TABS } from '../../api/dossierMapper'
 import {
   DOSSIER_STEP_CODES,
   corrigerDossier,
   type ApiError,
   rejeterDossier,
   validerDossier,
-  type DossierStepCode,
 } from '../../api/agentDossiers'
 import { describeApiError, toApiError } from '../../api/apiErrorMessage'
-import type { DossierView, Status } from '../../types'
+import type { DossierTab, DossierView, Status } from '../../types'
 
 export type DossierDecision = 'validate' | 'reject' | 'correct'
 
-const dossierStepLabels: Record<DossierStepCode, { label: MessageKey; description: MessageKey }> = {
-  INFOS_GENERALES: { label: 'stepGeneral', description: 'stepGeneralDesc' },
-  INFOS_JURIDIQUES: { label: 'stepLegal', description: 'stepLegalDesc' },
-  POINTS_VENTE: { label: 'stepSales', description: 'stepSalesDesc' },
-  DEPOTS_STOCKAGE: { label: 'stepStorage', description: 'stepStorageDesc' },
-  DELEGUES: { label: 'stepDelegates', description: 'stepDelegatesDesc' },
-}
+type CorrectionOption = { code: string; label: string | null; tab: DossierTab | null }
+
+/** Real step codes come from `etapes[].etape`; the 5 inferred constants are only used when the API sent no step. */
+const correctionOptions = (dossier: DossierView): CorrectionOption[] => dossier.steps.length
+  ? dossier.steps.map(({ code, label, tab }) => ({ code, label, tab }))
+  : DOSSIER_STEP_CODES.map((code, index) => ({ code, label: null, tab: DOSSIER_TABS[index] }))
 
 type DossierDecisionDialogProps = {
   kind: DossierDecision
@@ -38,15 +37,16 @@ type DossierDecisionDialogProps = {
 
 export function DossierDecisionDialog({ kind, dossier, onClose, onDecided }: DossierDecisionDialogProps) {
   const { t } = useI18n()
+  const options = correctionOptions(dossier)
   const [decisionComment, setDecisionComment] = useState('')
   const [rejectReason, setRejectReason] = useState('')
   const [rejectReasonTouched, setRejectReasonTouched] = useState(false)
   const [rejectConfirming, setRejectConfirming] = useState(false)
-  const [correctionSteps, setCorrectionSteps] = useState<Partial<Record<DossierStepCode, string>>>({})
+  const [correctionSteps, setCorrectionSteps] = useState<Record<string, string>>({})
   const [submitting, setSubmitting] = useState(false)
   const [apiError, setApiError] = useState<ApiError | null>(null)
 
-  const selectedCorrectionSteps = DOSSIER_STEP_CODES.filter((code) => correctionSteps[code] !== undefined)
+  const selectedCorrectionSteps = options.map(({ code }) => code).filter((code) => correctionSteps[code] !== undefined)
   const correctionValid = selectedCorrectionSteps.length > 0 && selectedCorrectionSteps.every((code) => (correctionSteps[code] ?? '').trim() !== '')
 
   const closeDialog = () => {
@@ -54,7 +54,7 @@ export function DossierDecisionDialog({ kind, dossier, onClose, onDecided }: Dos
     onClose()
   }
 
-  const toggleCorrectionStep = (code: DossierStepCode, checked: boolean) => {
+  const toggleCorrectionStep = (code: string, checked: boolean) => {
     setCorrectionSteps((steps) => {
       const next = { ...steps }
       if (checked) next[code] = steps[code] ?? ''
@@ -108,7 +108,7 @@ export function DossierDecisionDialog({ kind, dossier, onClose, onDecided }: Dos
       <Dialog open onClose={closeDialog} fullWidth maxWidth="sm">
         <DialogTitle className="modal-title">{title}<IconButton onClick={closeDialog} disabled={submitting} aria-label={t('close')}><CloseRounded /></IconButton></DialogTitle>
         <DialogContent>
-          <p className="modal-copy"><strong>{dossier.companyName ?? '—'}</strong> · {t('rne')} {dossier.rne ?? '—'} · <span className="mono">{dossier.uuid}</span></p>
+          <p className="modal-copy"><strong>{dossier.companyName ?? '—'}</strong> · {t('taxId')} {dossier.taxId ?? '—'} · <span className="mono">{dossier.uuid}</span></p>
           {kind === 'validate' && <>
             <p className="modal-copy">{t('validateHint')}</p>
             {commentField}
@@ -138,7 +138,7 @@ export function DossierDecisionDialog({ kind, dossier, onClose, onDecided }: Dos
             <p className="modal-copy">{t('correctHint')}</p>
             <label className="modal-field-label">{t('stepsLabel')}</label>
             <div className="correction-steps">
-              {DOSSIER_STEP_CODES.map((code, index) => {
+              {options.map(({ code, label, tab }, index) => {
                 const checked = correctionSteps[code] !== undefined
                 const motif = correctionSteps[code] ?? ''
                 return (
@@ -146,7 +146,7 @@ export function DossierDecisionDialog({ kind, dossier, onClose, onDecided }: Dos
                     <FormControlLabel
                       disabled={submitting}
                       control={<Checkbox size="small" checked={checked} onChange={(event) => toggleCorrectionStep(code, event.target.checked)} />}
-                      label={<span className="correction-step-copy"><strong>{index + 1}. {t(dossierStepLabels[code].label)}</strong><small>{t(dossierStepLabels[code].description)}</small></span>}
+                      label={<span className="correction-step-copy"><strong>{index + 1}. {label ?? (tab ? t(dossierTabMessages[tab].step) : code)}</strong>{tab && <small>{t(dossierTabMessages[tab].description)}</small>}</span>}
                     />
                     {checked && (
                       <TextField

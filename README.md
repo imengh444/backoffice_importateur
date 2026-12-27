@@ -9,17 +9,34 @@ npm install
 npm run dev
 ```
 
-Use the language buttons in the header to switch the interface. The app contains no sample data: the dashboard, company files list, import operations and export have no backend endpoint yet, so they show zeros, "—" or empty states. A company dossier is opened from its UUID (**Company files** page, or directly at `/dossiers/{uuid}`) and loaded from the backend. No authentication service is connected yet.
+Use the language buttons in the header to switch the interface. The app contains no sample data. The company files list and dossier detail are loaded from the backend; the dashboard, import operations and export have no endpoint yet, so they show zeros, "—" or empty states. A dossier can also be opened directly from its UUID (**Company files** page, or `/dossiers/{uuid}`). No authentication service is connected yet.
 
 ## Backend API
 
 Set the base URL with `VITE_API_BASE_URL` (see `.env.example`; defaults to `http://localhost:8080`).
 
+### Dossier list
+
+`GET /api/agent/dossiers?statut=SOUMIS&statut=EN_COURS&page=0&size=20&sort=dateSoumission,asc` returns a Spring `Page<DossierResumeResponse>` (**Company files** page).
+
+- `statut` is repeated for several statuses and omitted for "All statuses". Pages are 0-based and 20 rows by default. The only sort is on the submission date (`sort=dateSoumission,asc|desc`, backend default ascending).
+- Filtering, paging and sorting are done by the backend only. The API has no free-text search, institution or period filter, so the page offers none.
+- The list query is kept in the URL (`/dossiers?statut=SOUMIS&page=1&sort=dateSoumission,desc`); default values are left out.
+- Both `Page` serialisations are accepted (`normalizePage` in `src/api/dossierMapper.ts`): classic (`content`, `totalElements`, `totalPages`, `number`, `size`) and Spring Boot 3.3+ `PagedModel` (`content`, `page: { size, number, totalElements, totalPages }`).
+- Rows (`DossierResumeResponse`: `uuid`, `entrepriseUuid`, `raisonSociale`, `matriculeFiscale`, `statut`, `numeroSoumission`, `dateSoumission`) are mapped by `mapDossierSummary`. Columns: legal name, tax ID, submission number, submission date (sortable) and status.
+- **`uuid` is null when the dossier has never been opened.** Such a row is listed but its **Open** action is disabled, with a tooltip: the backend has no endpoint yet to open a never-opened dossier, and `entrepriseUuid` (the company id) cannot be used as the dossier id.
+
 ### Dossier detail
 
-`GET /api/agent/{uuid}/dossier` returns the dossier and its 5 steps (general information, legal information, points of sale, storage warehouses, delegates). It is called when the dossier page opens and again after each decision.
+`GET /api/agent/{uuid}/dossier` returns `DossierDetailResponse` (backend records `DossierDetailDtos`, mirrored in `src/api/dossierDto.ts`). It is called when the dossier page opens and again after each decision. All response-to-UI mapping lives in `mapDossier` (`src/api/dossierMapper.ts`).
 
-The response contract is not documented yet. The assumed shape is in `src/api/dossierDto.ts`, and all response-to-UI mapping lives in a single function, `mapDossier` in `src/api/dossierMapper.ts`: adjust those two files once the real contract is known. Missing fields show "—", and a step absent from `etapes` is flagged in the UI.
+- **Tabs:** `infosGenerales` (identity, RNE, CNSS, contact details), `dossierJuridique`, `pointsVente`, `pointsStockage` and `utilisateurs` (legal representatives and delegates).
+- **Steps:** `etapes[]` (sorted by `ordre`) gives each tab its status badge, the decision date and the previous correction reason (`commentaire`). A step is matched to its tab by code; if there are exactly 5 steps, an unknown code falls back to its position. `libelle` is used as the step name in the decision tab and the correction dialog.
+- **Not yet available:** the RNE `formeJuridique`, `statutRne` and `dirigeant`, and every CNSS field, are always null for now and are shown as "—". A null `synchroniseLe` shows "Never verified".
+- **Rented warehouses:** a warehouse with `enLocation: true` and no `contratLocation` shows a "Lease contract missing" warning.
+- **Dates:** `Instant` values (ISO-8601) and `LocalDate` values (`YYYY-MM-DD`) are formatted for the current language.
+- **Enums:** the values of `StatutDossier`, `EtapeDossier`, `StatutEtape` and `StatusAccount` are not published. Known values are translated: `SOUMIS`, `VALIDE`, `REJETE`, `VALIDEE`, `ACTIVE`. `EN_COURS`, `A_CORRIGER`, `EN_ATTENTE` and `REJETEE` are assumed. Any other value is shown as its raw code.
+- **Documents:** `DocumentResponse` has no URL, so the name, type and size are shown, but the download button stays disabled. The download URL builder is `documentDownloadUrl` in `src/api/agentDossiers.ts` (TODO).
 
 ### Dossier decisions
 
@@ -31,14 +48,18 @@ The agent's decisions (tab **My decision**) are sent to:
 | Reject | `POST /api/agent/dossiers/{uuid}/rejeter` | `{ "motif": "..." }` (required, final) |
 | Request corrections | `POST /api/agent/dossiers/{uuid}/corriger` | `{ "etapes": [{ "etape": "POINTS_VENTE", "motif": "..." }], "commentaire": "..." }` |
 
-Step codes are defined in `src/api/agentDossiers.ts`. `INFOS_JURIDIQUES` and `POINTS_VENTE` are confirmed. `INFOS_GENERALES`, `DEPOTS_STOCKAGE` and `DELEGUES` are assumed and must be checked against the backend.
+The correction dialog lists the steps returned in `etapes[]` and sends their real `etape` codes. Only if the response has no `etapes` does it fall back to the constants in `src/api/agentDossiers.ts`. In those constants, `INFOS_JURIDIQUES` and `POINTS_VENTE` are confirmed; `INFOS_GENERALES`, `DEPOTS_STOCKAGE` and `DELEGUES` are assumed.
+
+### Mock API
+
+`npm run mock` starts a dependency-free mock of these endpoints on `http://127.0.0.1:8080` (`mock/server.mjs`): 45 dossiers, some never opened, with the classic `Page` serialisation, or `MOCK_PAGE_FORMAT=paged npm run mock` for `PagedModel`. It also simulates errors: dossier `broken` and the status filter `BROKEN` return 500.
 
 ## Routes
 
 | Path | Page |
 | --- | --- |
 | `/` | Dashboard |
-| `/dossiers` | Company files (open a dossier by UUID) |
+| `/dossiers` | Company files: paged list with status filter (`?statut=…&page=…&size=…&sort=dateSoumission,desc`), plus open by UUID |
 | `/dossiers/{uuid}` | Dossier detail |
 | `/operations` | Import operations |
 
@@ -49,12 +70,15 @@ Routing uses the browser History API (`src/routing.ts`). `npm run dev` and `npm 
 ```text
 src/
   App.tsx              App shell: theme, RTL cache, routing, layout, snackbar
-  routing.ts           History-based routes (/, /dossiers, /dossiers/{uuid}, /operations)
-  types.ts             Shared types (Status, Page, DossierView and its 5 steps…)
+  routing.ts           History-based routes (/, /dossiers?query, /dossiers/{uuid}, /operations)
+  types.ts             Shared types (Status, DossierView, DossierSummaryView, PageView…)
+  format.ts            Locale-aware date, file size and content type formatting
+  dossierSteps.ts      i18n keys of the 5 dossier steps/tabs
   i18n.ts              Translations (ar / fr / en)
   i18nContext.ts       I18nContext and useI18n() hook (language, rtl, t)
-  api/                 Backend client: dossier GET + decisions, assumed DTOs, mapper, error messages
+  api/                 Backend client: dossier list + detail GET, decisions, DTOs, mappers, error messages
   hooks/useDossier.ts  Loads a dossier (loading / error / not found / refresh after a decision)
+  hooks/useDossierList.ts  Loads a list page; URL query parsing/serialisation
   pages/               One file per menu page and detail view
   components/          Shared UI widgets (BrandLogo, LanguageSwitch, StatusPill…)
   components/layout/   Header: navy top bar + horizontal navigation (☰ menu on mobile)

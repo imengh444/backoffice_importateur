@@ -1,0 +1,156 @@
+// Development mock of the agent API (no dependency): `npm run mock`, then `npm run dev`.
+// MOCK_PORT (default 8080) and MOCK_PAGE_FORMAT=paged (Spring Boot 3.3+ PagedModel instead of the classic Page).
+// The response shapes follow DossierDetailDtos and DossierResumeResponse; the enum values are assumptions.
+import { createServer } from 'node:http'
+
+const port = Number(process.env.MOCK_PORT ?? 8080)
+const pagedModel = process.env.MOCK_PAGE_FORMAT === 'paged'
+
+const doc = (code, nom, contentType = 'application/pdf', taille = 245_760) => ({ code, nom, contentType, taille })
+const etape = (etape, ordre, libelle, statut = 'EN_ATTENTE', commentaire = null) => ({ etape, ordre, libelle, statut, commentaire, dateDecision: commentaire ? '2026-05-02T09:15:00Z' : null })
+
+const companies = [
+  ['Société Méditerranéenne d’Import', 'SMI', '1234567A/M/A/000', 'B01234562020'],
+  ['Atlas Trading SARL', 'Atlas', '7654321B/P/M/000', 'B07654322019'],
+  ['Carthage Distribution', null, '1112223C/A/M/000', 'B01112232021'],
+  ['Sahel Food Import', 'Sahel Food', '4445556D/N/M/000', 'B04445562018'],
+]
+const statuses = ['SOUMIS', 'EN_COURS', 'A_CORRIGER', 'VALIDE', 'REJETE']
+
+// 45 dossiers so that paging, filters and sorting can be exercised. Every 7th one has never been opened (uuid null).
+const dossiers = Array.from({ length: 45 }, (_, index) => {
+  const [raisonSociale, nomCommercial, matriculeFiscale, numRegistre] = companies[index % companies.length]
+  const uuid = index === 0 ? '3f2c8e61-5b7a-4d0e-9c41-8a6f1b2d7e90' : index % 7 === 3 ? null : `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`
+  return {
+    // DossierResumeResponse
+    uuid,
+    entrepriseUuid: `11111111-0000-4000-8000-${String(index).padStart(12, '0')}`,
+    raisonSociale: index === 0 ? raisonSociale : `${raisonSociale} ${index}`,
+    matriculeFiscale,
+    statut: index === 0 ? 'SOUMIS' : statuses[index % statuses.length],
+    numeroSoumission: 1000 + index,
+    dateSoumission: new Date(Date.UTC(2026, 0, 2 + index, 8 + (index % 9), 30)).toISOString(),
+    // Only used by the detail response.
+    nomCommercial,
+    numRegistre,
+  }
+})
+const resume = ({ uuid, entrepriseUuid, raisonSociale, matriculeFiscale, statut, numeroSoumission, dateSoumission }) =>
+  ({ uuid, entrepriseUuid, raisonSociale, matriculeFiscale, statut, numeroSoumission, dateSoumission })
+
+const detail = (summary) => ({
+  uuid: summary.uuid,
+  statut: summary.statut,
+  numeroSoumission: summary.numeroSoumission,
+  dateSoumission: summary.dateSoumission,
+  etapes: [
+    etape('INFOS_GENERALES', 1, 'Informations générales', 'VALIDEE'),
+    etape('INFOS_JURIDIQUES', 2, 'Dossier juridique', 'A_CORRIGER', 'Les statuts sont illisibles'),
+    etape('POINTS_VENTE', 3, 'Points de vente'),
+    etape('POINTS_STOCKAGE', 4, 'Points de stockage'),
+    etape('UTILISATEURS_DELEGUES', 5, 'Utilisateurs délégués'),
+  ],
+  infosGenerales: {
+    entrepriseUuid: summary.entrepriseUuid,
+    raisonSociale: summary.raisonSociale,
+    nomCommercial: summary.nomCommercial,
+    matriculeFiscale: summary.matriculeFiscale,
+    numRegistre: summary.numRegistre,
+    rne: { synchroniseLe: '2026-04-28T10:42:00Z', formeJuridique: null, statutRne: null, dirigeant: null, adresseSiegeFr: '12 rue de Marseille, 1000 Tunis', adresseSiegeAr: '12 نهج مرسيليا، 1000 تونس' },
+    cnss: { synchroniseLe: null, numeroAffiliation: null, statutAffiliation: null, effectifDeclare: null },
+    coordonnees: { email: 'contact@example.tn', telephone: '+216 71 000 000', siteWeb: 'https://example.tn', adresse: '12 rue de Marseille', ville: 'Tunis', codePostal: '1000' },
+  },
+  dossierJuridique: {
+    statuts: doc('STATUTS', 'statuts.pdf'),
+    participationEtrangere: 'OUI',
+    participationSuperieure50: 'NON',
+    nationaliteGerant: 'Tunisienne',
+    autorisationBanqueCentrale: doc('AUTORISATION_BCT', 'autorisation-bct.pdf', 'application/pdf', 1_048_576),
+    carteCommercant: doc('CARTE_COMMERCANT', 'carte.jpg', 'image/jpeg', 512_000),
+    typesProduits: ['Produits alimentaires', 'Électroménager'],
+    departements: ['Ministère du Commerce', 'Douane'],
+  },
+  pointsVente: [
+    { uuid: 'pv-1', gouvernorat: 'Tunis', delegation: 'Bab Bhar', localite: 'Lafayette', adresse: '5 avenue de Paris', codePostal: '1000', nomResponsable: 'Sami Ben Ali', cinResponsable: '01234567', telephoneResponsable: '+216 98 000 000' },
+  ],
+  pointsStockage: [
+    { uuid: 'ps-1', gouvernorat: 'Ben Arous', delegation: 'Radès', localite: 'Zone industrielle', adresse: 'Lot 14', codePostal: '2040', nomResponsable: 'Nadia Trabelsi', cinResponsable: '07654321', telephoneResponsable: '+216 97 000 000', typeDepot: 'SEC', enLocation: true, contratLocation: null },
+    { uuid: 'ps-2', gouvernorat: 'Sfax', delegation: 'Sfax Sud', localite: 'Port', adresse: 'Quai 3', codePostal: '3000', nomResponsable: null, cinResponsable: null, telephoneResponsable: null, typeDepot: 'FRIGORIFIQUE', enLocation: true, contratLocation: doc('CONTRAT_LOCATION', 'bail.pdf') },
+  ],
+  utilisateurs: {
+    representantsLegaux: [
+      { uuid: 'rl-1', nomPrenomLatin: 'Mohamed Gharbi', nomPrenomArabe: 'محمد الغربي', fonction: 'Gérant', email: 'm.gharbi@example.tn', telephone: '+216 20 000 000', statut: 'ACTIVE', identiteCertifiee: true, nationalite: null, numeroPasseport: null, passeport: null },
+      { uuid: 'rl-2', nomPrenomLatin: 'Jean Dupont', nomPrenomArabe: null, fonction: 'Co-gérant', email: 'j.dupont@example.fr', telephone: '+33 6 00 00 00 00', statut: 'EN_ATTENTE_ACTIVATION', identiteCertifiee: false, nationalite: 'Française', numeroPasseport: '19FR12345', passeport: doc('PASSEPORT', 'passeport.pdf') },
+    ],
+    delegues: [
+      { uuid: 'dl-1', nomPrenomLatin: 'Leila Mansour', nomPrenomArabe: 'ليلى منصور', email: 'l.mansour@example.tn', fonction: 'Responsable import', statut: 'ACTIVE', dateDebut: '2026-01-15', dateFin: '2026-12-31' },
+    ],
+  },
+})
+
+const send = (res, status, body) => {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'Content-Type, Accept',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  })
+  res.end(body === undefined ? '' : JSON.stringify(body))
+}
+
+const readBody = (req) => new Promise((resolve) => {
+  let raw = ''
+  req.on('data', (chunk) => { raw += chunk })
+  req.on('end', () => {
+    try { resolve(raw ? JSON.parse(raw) : {}) } catch { resolve(null) }
+  })
+})
+
+const listPage = (url) => {
+  const statuts = new Set(url.searchParams.getAll('statut'))
+  const page = Math.max(0, Number.parseInt(url.searchParams.get('page') ?? '0', 10) || 0)
+  const size = Math.max(1, Number.parseInt(url.searchParams.get('size') ?? '20', 10) || 20)
+  const [field = 'dateSoumission', direction = 'asc'] = (url.searchParams.get('sort') ?? '').split(',')
+  const rows = dossiers
+    .filter((dossier) => statuts.size === 0 || statuts.has(dossier.statut))
+    .sort((a, b) => String(a[field]).localeCompare(String(b[field])) * (direction === 'desc' ? -1 : 1))
+  const content = rows.slice(page * size, page * size + size).map(resume)
+  const totalPages = Math.ceil(rows.length / size)
+  return pagedModel
+    ? { content, page: { size, number: page, totalElements: rows.length, totalPages } }
+    : { content, pageable: { pageNumber: page, pageSize: size }, totalElements: rows.length, totalPages, number: page, size, numberOfElements: content.length, first: page === 0, last: page >= totalPages - 1, empty: content.length === 0 }
+}
+
+createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host}`)
+  console.log(req.method, url.pathname + url.search)
+  if (req.method === 'OPTIONS') return send(res, 204)
+
+  if (req.method === 'GET' && url.pathname === '/api/agent/dossiers') {
+    if (url.searchParams.getAll('statut').includes('BROKEN')) return send(res, 500, { message: 'Erreur simulée' })
+    return send(res, 200, listPage(url))
+  }
+
+  const detailMatch = url.pathname.match(/^\/api\/agent\/([^/]+)\/dossier$/)
+  if (req.method === 'GET' && detailMatch) {
+    const uuid = decodeURIComponent(detailMatch[1])
+    if (uuid === 'broken') return send(res, 500, { message: 'Erreur simulée' })
+    const summary = dossiers.find((dossier) => dossier.uuid !== null && dossier.uuid === uuid)
+    return summary ? send(res, 200, detail(summary)) : send(res, 404, { message: 'Dossier introuvable' })
+  }
+
+  const decisionMatch = url.pathname.match(/^\/api\/agent\/dossiers\/([^/]+)\/(valider|rejeter|corriger)$/)
+  if (req.method === 'POST' && decisionMatch) {
+    const summary = dossiers.find((dossier) => dossier.uuid === decodeURIComponent(decisionMatch[1]))
+    if (!summary) return send(res, 404, { message: 'Dossier introuvable' })
+    const body = await readBody(req)
+    console.log('  body', JSON.stringify(body))
+    const action = decisionMatch[2]
+    if (action === 'rejeter' && !body?.motif?.trim()) return send(res, 400, { message: 'Le motif est obligatoire' })
+    if (action === 'corriger' && !(Array.isArray(body?.etapes) && body.etapes.length)) return send(res, 400, { message: 'Au moins une étape est requise' })
+    summary.statut = action === 'valider' ? 'VALIDE' : action === 'rejeter' ? 'REJETE' : 'A_CORRIGER'
+    return send(res, 204)
+  }
+
+  send(res, 404, { message: 'Not found' })
+}).listen(port, '127.0.0.1', () => console.log(`Mock agent API on http://127.0.0.1:${port} (${pagedModel ? 'PagedModel' : 'classic Page'})`))

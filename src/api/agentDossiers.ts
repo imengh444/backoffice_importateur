@@ -1,10 +1,11 @@
-import { mapDossier } from './dossierMapper'
-import type { DossierView } from '../types'
+import { mapDossier, mapDossierSummary, normalizePage } from './dossierMapper'
+import type { DossierSummaryView, DossierView, PageView } from '../types'
 
 export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080').replace(/\/+$/, '')
 
-// Codes confirmed by the API owner: INFOS_JURIDIQUES, POINTS_VENTE.
-// INFOS_GENERALES, DEPOTS_STOCKAGE and DELEGUES are inferred and must be checked against the backend.
+// Fallback EtapeDossier codes, used only when the dossier response has no `etapes`: the correction dialog
+// otherwise sends the real codes returned in `etapes[].etape`.
+// Confirmed: INFOS_JURIDIQUES, POINTS_VENTE. INFOS_GENERALES, DEPOTS_STOCKAGE and DELEGUES are guesses.
 export const DOSSIER_STEP_CODES = [
   'INFOS_GENERALES',
   'INFOS_JURIDIQUES',
@@ -13,11 +14,19 @@ export const DOSSIER_STEP_CODES = [
   'DELEGUES',
 ] as const
 
-export type DossierStepCode = (typeof DOSSIER_STEP_CODES)[number]
-
-export type CorrectionStep = { etape: DossierStepCode; motif: string }
+export type CorrectionStep = { etape: string; motif: string }
 
 export type CorrectionRequest = { etapes: CorrectionStep[]; commentaire?: string }
+
+/**
+ * URL to download/view an attachment, from its `DocumentResponse.code`.
+ * TODO: the download API is not specified yet. Return its URL here once known, e.g.
+ * `${API_BASE_URL}/api/agent/documents/${encodeURIComponent(code)}`; until then every download action stays disabled.
+ */
+export function documentDownloadUrl(code: string | null): string | null {
+  void code
+  return null
+}
 
 export class ApiError extends Error {
   readonly status: number | null
@@ -68,14 +77,43 @@ export async function fetchDossier(uuid: string, signal?: AbortSignal): Promise<
     headers: { Accept: 'application/json' },
     signal,
   })
-  let payload: unknown
+  return mapDossier(await readJson(response), uuid)
+}
+
+async function readJson(response: Response) {
   try {
-    payload = await response.json()
+    return (await response.json()) as unknown
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error
     throw new ApiError(response.status, 'Invalid JSON response')
   }
-  return mapDossier(payload, uuid)
+}
+
+export type SortDirection = 'asc' | 'desc'
+
+export type DossierListQuery = {
+  /** StatutDossier codes; empty = every status ("Tous"). */
+  statuts: string[]
+  /** 0-based. */
+  page: number
+  size: number
+  /** Sort on dateSoumission (backend default: asc). */
+  direction: SortDirection
+}
+
+/** GET /api/agent/dossiers?statut=A&statut=B&page=0&size=20&sort=dateSoumission,asc */
+export async function fetchDossiers(query: DossierListQuery, signal?: AbortSignal): Promise<PageView<DossierSummaryView>> {
+  const params = new URLSearchParams()
+  query.statuts.forEach((statut) => params.append('statut', statut))
+  params.set('page', String(query.page))
+  params.set('size', String(query.size))
+  params.set('sort', `dateSoumission,${query.direction}`)
+  const response = await request(`/api/agent/dossiers?${params}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    signal,
+  })
+  return normalizePage(await readJson(response), mapDossierSummary, query)
 }
 
 async function postDecision(uuid: string, action: 'valider' | 'rejeter' | 'corriger', body: object) {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { CacheProvider } from '@emotion/react'
 import createCache from '@emotion/cache'
 import { prefixer } from 'stylis'
@@ -26,6 +26,12 @@ const ltrCache = createCache({ key: 'mui' })
 function App() {
   const [language, setLanguage] = useState<Language>('ar')
   const [route, navigate] = useRoute()
+  // Filters of the dossier list, restored when going back from a dossier.
+  const listSearch = useRef('')
+  const currentListSearch = route.page === 'companies' ? route.search ?? '' : null
+  useEffect(() => {
+    if (currentListSearch !== null) listSearch.current = currentListSearch
+  }, [currentListSearch])
   const [exportOpen, setExportOpen] = useState(false)
   const [snackbar, setSnackbar] = useState('')
   const [authenticated, setAuthenticated] = useState(true)
@@ -84,8 +90,14 @@ function App() {
             <div className="main-column">
               <main className="main-content">
                 {route.page === 'dashboard' && <DashboardPage onNavigate={(page) => navigate({ page })} onExport={() => setExportOpen(true)} />}
-                {route.page === 'companies' && <CompaniesPage onOpenDossier={(uuid) => navigate({ page: 'company-detail', uuid })} />}
-                {route.page === 'company-detail' && <CompanyDetailPage key={route.uuid} uuid={route.uuid} onBack={() => navigate({ page: 'companies' })} notify={setSnackbar} />}
+                {route.page === 'companies' && (
+                  <CompaniesPage
+                    search={route.search}
+                    onSearchChange={(search) => navigate({ page: 'companies', search }, { keepScroll: true })}
+                    onOpenDossier={(uuid) => navigate({ page: 'company-detail', uuid })}
+                  />
+                )}
+                {route.page === 'company-detail' && <CompanyDetailPage key={route.uuid} uuid={route.uuid} onBack={() => navigate({ page: 'companies', search: listSearch.current })} notify={setSnackbar} />}
                 {route.page === 'operations' && <OperationsPage />}
                 <footer className="page-footer"><span>© 2026 {t('ministry')} · {t('platform')}</span><span><ShieldRounded /> {language === 'ar' ? 'منصة حكومية آمنة' : language === 'fr' ? 'Plateforme gouvernementale sécurisée' : 'Secure government platform'}</span></footer>
               </main>
