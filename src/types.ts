@@ -1,14 +1,7 @@
-import type { statusLabels } from './i18n'
+import type { CodeApi, EtapeDossier, StatusAccount, StatutDossier, StatutEtape } from './api/dossier.enums'
 
-export type Status = keyof (typeof statusLabels)['en']
 export type Page = 'dashboard' | 'companies' | 'operations' | 'company-detail'
 export type CompanyTab = 'general' | 'legal' | 'sales' | 'storage' | 'delegates' | 'decision'
-
-/** A backend enum value: `status` when the code is known, otherwise only the raw `code` is shown. */
-export type CodedStatus = {
-  status: Status | null
-  code: string | null
-}
 
 export type DocumentView = {
   /** Identifies the document for the download API (not specified yet). */
@@ -85,7 +78,7 @@ export type LegalRepresentativeView = {
   role: string | null
   email: string | null
   phone: string | null
-  account: CodedStatus
+  account: CodeApi<StatusAccount> | null
   identityCertified: boolean
   nationality: string | null
   passportNumber: string | null
@@ -98,7 +91,7 @@ export type DelegateView = {
   arabicName: string | null
   email: string | null
   post: string | null
-  account: CodedStatus
+  account: CodeApi<StatusAccount> | null
   startDate: string | null
   endDate: string | null
 }
@@ -108,20 +101,20 @@ export type DossierTab = Exclude<CompanyTab, 'decision'>
 /** One entry of `etapes[]`, sorted by `ordre`. */
 export type DossierStepView = {
   /** Real EtapeDossier code, sent back as `etape` in correction requests. */
-  code: string
+  code: CodeApi<EtapeDossier>
   order: number | null
   label: string | null
-  status: CodedStatus
+  status: CodeApi<StatutEtape> | null
   /** Reason of the latest correction request. */
   comment: string | null
   decidedAt: string | null
-  /** Tab showing this step's data, when it could be matched. */
+  /** Tab showing this step's data; null for an EtapeDossier code unknown to the UI. */
   tab: DossierTab | null
 }
 
 export type DossierView = {
   uuid: string
-  status: CodedStatus
+  status: CodeApi<StatutDossier> | null
   submissionNumber: number | null
   submittedAt: string | null
   companyName: string | null
@@ -142,7 +135,7 @@ export type DossierSummaryView = {
   companyUuid: string | null
   companyName: string | null
   taxId: string | null
-  status: CodedStatus
+  status: CodeApi<StatutDossier> | null
   submissionNumber: number | null
   submittedAt: string | null
 }

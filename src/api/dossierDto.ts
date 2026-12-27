@@ -2,23 +2,20 @@
 // JSON types: UUID → string, Instant → ISO-8601 date-time string, LocalDate → "YYYY-MM-DD", Long/int → number.
 // Fields are typed nullable because Java records may serialise any reference field as null.
 
+import type { CodeApi, EtapeDossier, StatusAccount, StatutDossier, StatutEtape } from './dossier.enums'
+
 type Text = string | null
 /** ISO-8601 date-time (java.time.Instant). */
 type InstantString = string
 /** "YYYY-MM-DD" (java.time.LocalDate). */
 type LocalDateString = string
 
-// Enum values are not published yet. Known values are listed; any other string is accepted and shown as is.
-type OpenEnum<Known extends string> = Known | (string & {})
-
-/** StatutDossier: VALIDE, REJETE and SOUMIS (list endpoint example) are confirmed. */
-export type StatutDossierDto = OpenEnum<'SOUMIS' | 'VALIDE' | 'REJETE'>
-/** EtapeDossier: INFOS_JURIDIQUES and POINTS_VENTE are confirmed. */
-export type EtapeDossierDto = OpenEnum<'INFOS_JURIDIQUES' | 'POINTS_VENTE'>
-/** StatutEtape: VALIDEE is confirmed. */
-export type StatutEtapeDto = OpenEnum<'VALIDEE'>
-/** StatusAccount: ACTIVE is confirmed. */
-export type StatusAccountDto = OpenEnum<'ACTIVE'>
+// Enum codes are typed with dossier.enums.ts (aligned with the Java enums). Any other string is still
+// accepted, because the backend may add values, and is displayed raw.
+export type StatutDossierDto = CodeApi<StatutDossier>
+export type EtapeDossierDto = CodeApi<EtapeDossier>
+export type StatutEtapeDto = CodeApi<StatutEtape>
+export type StatusAccountDto = CodeApi<StatusAccount>
 
 export type DossierDetailResponse = {
   uuid: string

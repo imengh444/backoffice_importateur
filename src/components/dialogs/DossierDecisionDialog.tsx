@@ -7,36 +7,36 @@ import {
 } from '@mui/icons-material'
 import { useState } from 'react'
 import { useI18n } from '../../i18nContext'
-import { dossierTabMessages } from '../../dossierSteps'
-import { DOSSIER_TABS } from '../../api/dossierMapper'
+import { dossierTabDescriptions, stepName } from '../../dossierSteps'
+import { tabOfStep } from '../../api/dossierMapper'
+import { EtapeDossier, StatutDossier } from '../../api/dossier.enums'
 import {
-  DOSSIER_STEP_CODES,
   corrigerDossier,
   type ApiError,
   rejeterDossier,
   validerDossier,
 } from '../../api/agentDossiers'
 import { describeApiError, toApiError } from '../../api/apiErrorMessage'
-import type { DossierTab, DossierView, Status } from '../../types'
+import type { DossierTab, DossierView } from '../../types'
 
 export type DossierDecision = 'validate' | 'reject' | 'correct'
 
 type CorrectionOption = { code: string; label: string | null; tab: DossierTab | null }
 
-/** Real step codes come from `etapes[].etape`; the 5 inferred constants are only used when the API sent no step. */
+/** Step codes come from `etapes[].etape`; the EtapeDossier values are only used when the API sent no step. */
 const correctionOptions = (dossier: DossierView): CorrectionOption[] => dossier.steps.length
   ? dossier.steps.map(({ code, label, tab }) => ({ code, label, tab }))
-  : DOSSIER_STEP_CODES.map((code, index) => ({ code, label: null, tab: DOSSIER_TABS[index] }))
+  : Object.values(EtapeDossier).map((code) => ({ code, label: null, tab: tabOfStep(code) }))
 
 type DossierDecisionDialogProps = {
   kind: DossierDecision
   dossier: DossierView
   onClose: () => void
-  onDecided: (status: Status, message: string) => void
+  onDecided: (status: StatutDossier, message: string) => void
 }
 
 export function DossierDecisionDialog({ kind, dossier, onClose, onDecided }: DossierDecisionDialogProps) {
-  const { t } = useI18n()
+  const { language, t } = useI18n()
   const options = correctionOptions(dossier)
   const [decisionComment, setDecisionComment] = useState('')
   const [rejectReason, setRejectReason] = useState('')
@@ -72,16 +72,16 @@ export function DossierDecisionDialog({ kind, dossier, onClose, onDecided }: Dos
     try {
       if (kind === 'validate') {
         await validerDossier(dossier.uuid, decisionComment)
-        onDecided('verified', t('dossierValidated'))
+        onDecided(StatutDossier.VALIDE, t('dossierValidated'))
       } else if (kind === 'reject') {
         await rejeterDossier(dossier.uuid, rejectReason)
-        onDecided('rejected', t('dossierRejected'))
+        onDecided(StatutDossier.REJETE, t('dossierRejected'))
       } else {
         await corrigerDossier(dossier.uuid, {
           etapes: selectedCorrectionSteps.map((etape) => ({ etape, motif: correctionSteps[etape] ?? '' })),
           commentaire: decisionComment,
         })
-        onDecided('changes', t('dossierSentBack'))
+        onDecided(StatutDossier.A_CORRIGER, t('dossierSentBack'))
       }
     } catch (error) {
       setApiError(toApiError(error))
@@ -146,7 +146,7 @@ export function DossierDecisionDialog({ kind, dossier, onClose, onDecided }: Dos
                     <FormControlLabel
                       disabled={submitting}
                       control={<Checkbox size="small" checked={checked} onChange={(event) => toggleCorrectionStep(code, event.target.checked)} />}
-                      label={<span className="correction-step-copy"><strong>{index + 1}. {label ?? (tab ? t(dossierTabMessages[tab].step) : code)}</strong>{tab && <small>{t(dossierTabMessages[tab].description)}</small>}</span>}
+                      label={<span className="correction-step-copy"><strong>{index + 1}. {stepName(code, language, label)}</strong>{tab && <small>{t(dossierTabDescriptions[tab])}</small>}</span>}
                     />
                     {checked && (
                       <TextField

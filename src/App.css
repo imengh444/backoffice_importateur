@@ -130,11 +130,11 @@ button { font: inherit; }
 .table-primary { display: block; max-width: 240px; color: #343c4a; font-size: 10px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .status-pill { display: inline-flex; align-items: center; gap: 6px; max-width: max-content; border: 1px solid #e6e8ec; border-radius: 5px; padding: 4px 7px; color: #666c77; background: #f9fafb; font-size: 8px; font-weight: 600; line-height: 1.25; white-space: nowrap; }
 .status-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex: 0 0 auto; }
-.status-toReview, .status-waiting { background: var(--gold-soft); border-color: #f1dfa8; color: #8c6510; }
+.status-toReview { background: var(--gold-soft); border-color: #f1dfa8; color: #8c6510; }
 .status-inProgress { background: #edf2f7; border-color: #dce6f0; color: #315d85; }
-.status-verified, .status-valid { background: #eaf5f0; border-color: #d3ebe0; color: #16835d; }
+.status-verified { background: #eaf5f0; border-color: #d3ebe0; color: #16835d; }
 .status-changes { background: #fdf1ef; border-color: #f5dcd8; color: #c73a32; }
-.status-rejected, .status-invalid { background: #faecea; border-color: #f2d6d3; color: #a83a32; }
+.status-rejected { background: #faecea; border-color: #f2d6d3; color: #a83a32; }
 .status-pill .status-dot { background: currentColor; }
 .queue-table .MuiIconButton-root { color: #8a909a; }
 .queue-table .MuiIconButton-root svg { font-size: 16px; }
@@ -203,12 +203,14 @@ button { font: inherit; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; direction: ltr; unicode-bidi: isolate; overflow-wrap: anywhere; }
 .is-rtl .flip-rtl { transform: scaleX(-1); }
 .status-unknown { color: #6d7481; }
+.status-draft { background: var(--surface); border-color: var(--line); color: var(--muted); }
 .status-active { background: #eaf5f0; border-color: #d3ebe0; color: #16835d; }
 .status-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; direction: ltr; unicode-bidi: isolate; }
 .sync-label.neutral { color: #6d7481; background: var(--surface); }
 .tab-badge { width: 6px; height: 6px; border-radius: 50%; border: 0; padding: 0; background: #b7bcc4; flex: 0 0 auto; }
 .tab-badge.status-verified, .tab-badge.status-active { background: #16835d; }
-.tab-badge.status-toReview, .tab-badge.status-waiting { background: var(--gold); }
+.tab-badge.status-toReview { background: var(--gold); }
+.tab-badge.status-draft { background: var(--muted); }
 .tab-badge.status-inProgress { background: var(--navy-2); }
 .tab-badge.status-changes, .tab-badge.status-rejected { background: var(--red); }
 .dossier-state { display: grid; justify-items: center; gap: 12px; padding: 40px 20px; color: #6d7481; font-size: 12px; text-align: center; }

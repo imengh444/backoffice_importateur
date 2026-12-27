@@ -1,14 +1,13 @@
-import { statusLabels } from '../i18n'
 import { useI18n } from '../i18nContext'
-import type { Status } from '../types'
+import { isKnownStatus, statusLabel, statusTone, type StatusKind } from '../statusDisplay'
 
-/** Known statuses are translated; an unmapped backend `code` is shown as received; nothing at all shows "—". */
-export function StatusPill({ status, code }: { status: Status | null; code?: string | null }) {
+/** Known codes are translated (dossier.enums.ts); an unknown backend code is shown as received; no code shows "—". */
+export function StatusPill({ kind, code }: { kind: StatusKind; code: string | null | undefined }) {
   const { language } = useI18n()
   return (
-    <span className={`status-pill status-${status ?? 'unknown'}`}>
+    <span className={`status-pill status-${statusTone(kind, code) ?? 'unknown'}`}>
       <span className="status-dot" />
-      {status ? statusLabels[language][status] : code ? <span className="status-code">{code}</span> : '—'}
+      {!code ? '—' : isKnownStatus(kind, code) ? statusLabel(kind, code, language) : <span className="status-code">{code}</span>}
     </span>
   )
 }

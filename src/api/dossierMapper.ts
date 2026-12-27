@@ -15,8 +15,8 @@ import type {
   RneResponse,
   UtilisateursResponse,
 } from './dossierDto'
+import { EtapeDossier, StatutDossier } from './dossier.enums'
 import type {
-  CodedStatus,
   DelegateView,
   DocumentView,
   DossierStepView,
@@ -28,48 +28,25 @@ import type {
   LegalRepresentativeView,
   LocationView,
   PageView,
-  Status,
   StorageView,
 } from '../types'
 
-// Enum values are not published yet. Confirmed: VALIDE, REJETE (StatutDossier), VALIDEE (StatutEtape),
-// ACTIVE (StatusAccount). The others are assumptions; any unmapped value is displayed as its raw code.
-const dossierStatuses: Record<string, Status> = {
-  VALIDE: 'verified',
-  REJETE: 'rejected',
-  SOUMIS: 'toReview',
-  EN_COURS: 'inProgress',
-  A_CORRIGER: 'changes',
-}
-
-/** StatutDossier values offered by the list filter. SOUMIS, VALIDE and REJETE are confirmed; EN_COURS and A_CORRIGER are assumed. */
-export const DOSSIER_STATUS_FILTERS = ['SOUMIS', 'EN_COURS', 'A_CORRIGER', 'VALIDE', 'REJETE'] as const
-
-export const dossierStatusOf = (code: string): Status | null => dossierStatuses[code.toUpperCase()] ?? null
-
-const stepStatuses: Record<string, Status> = {
-  VALIDEE: 'verified',
-  EN_ATTENTE: 'waiting',
-  A_CORRIGER: 'changes',
-  REJETEE: 'rejected',
-}
-
-const accountStatuses: Record<string, Status> = {
-  ACTIVE: 'active',
-}
+/** StatutDossier values offered by the list filter: every value of the backend enum. */
+export const DOSSIER_STATUS_FILTERS = Object.values(StatutDossier)
 
 /** UI tabs in the order of the 5 dossier steps. */
 export const DOSSIER_TABS: DossierTab[] = ['general', 'legal', 'sales', 'storage', 'delegates']
 
-// EtapeDossier codes per tab. INFOS_JURIDIQUES and POINTS_VENTE are confirmed, the others are guesses.
-// A step whose code is not listed falls back to its position (sorted by `ordre`) when there are exactly 5 steps.
-const tabStepCodes: Record<DossierTab, string[]> = {
-  general: ['INFOS_GENERALES'],
-  legal: ['INFOS_JURIDIQUES', 'DOSSIER_JURIDIQUE'],
-  sales: ['POINTS_VENTE'],
-  storage: ['POINTS_STOCKAGE', 'DEPOTS_STOCKAGE'],
-  delegates: ['UTILISATEURS_DELEGUES', 'UTILISATEURS', 'DELEGUES'],
+/** EtapeDossier code shown by each tab. */
+export const TAB_STEP: Record<DossierTab, EtapeDossier> = {
+  general: EtapeDossier.INFOS_GENERALES,
+  legal: EtapeDossier.INFOS_JURIDIQUES,
+  sales: EtapeDossier.POINTS_VENTE,
+  storage: EtapeDossier.DEPOTS_STOCKAGE,
+  delegates: EtapeDossier.DELEGUES,
 }
+
+export const tabOfStep = (code: string): DossierTab | null => DOSSIER_TABS.find((tab) => TAB_STEP[tab] === code) ?? null
 
 // The payload comes from the network: never trust the declared types blindly.
 const text = (value: unknown): string | null => {
@@ -83,10 +60,6 @@ const record = <T extends object>(value: unknown): Partial<T> => (value && typeo
 const list = <T extends object>(value: unknown): Partial<T>[] => (Array.isArray(value) ? value.map((item) => record<T>(item)) : [])
 const texts = (value: unknown): string[] => (Array.isArray(value) ? value.map(text).filter((item): item is string => item !== null) : [])
 
-const coded = (value: unknown, table: Record<string, Status>): CodedStatus => {
-  const code = text(value)
-  return { code, status: code ? table[code.toUpperCase()] ?? null : null }
-}
 
 const mapDocument = (value: unknown): DocumentView | null => {
   if (!value || typeof value !== 'object') return null
@@ -171,7 +144,7 @@ const mapRepresentative = (dto: Partial<RepresentantLegalResponse>): LegalRepres
   role: text(dto.fonction),
   email: text(dto.email),
   phone: text(dto.telephone),
-  account: coded(dto.statut, accountStatuses),
+  account: text(dto.statut),
   identityCertified: dto.identiteCertifiee === true,
   nationality: text(dto.nationalite),
   passportNumber: text(dto.numeroPasseport),
@@ -184,7 +157,7 @@ const mapDelegate = (dto: Partial<DelegueResponse>): DelegateView => ({
   arabicName: text(dto.nomPrenomArabe),
   email: text(dto.email),
   post: text(dto.fonction),
-  account: coded(dto.statut, accountStatuses),
+  account: text(dto.statut),
   startDate: text(dto.dateDebut),
   endDate: text(dto.dateFin),
 })
@@ -195,21 +168,14 @@ const mapSteps = (value: unknown): DossierStepView[] => {
     .filter((step): step is typeof step & { code: string } => step.code !== null)
     .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || a.index - b.index)
 
-  const tabs = steps.map(({ code }) => DOSSIER_TABS.find((tab) => tabStepCodes[tab].includes(code.toUpperCase())) ?? null)
-  if (steps.length === DOSSIER_TABS.length) {
-    tabs.forEach((tab, index) => {
-      if (tab === null && !tabs.includes(DOSSIER_TABS[index])) tabs[index] = DOSSIER_TABS[index]
-    })
-  }
-
-  return steps.map(({ dto, code, order }, index) => ({
+  return steps.map(({ dto, code, order }) => ({
     code,
     order,
     label: text(dto.libelle),
-    status: coded(dto.statut, stepStatuses),
+    status: text(dto.statut),
     comment: text(dto.commentaire),
     decidedAt: text(dto.dateDecision),
-    tab: tabs[index],
+    tab: tabOfStep(code),
   }))
 }
 
@@ -219,7 +185,7 @@ export function mapDossier(payload: unknown, requestedUuid: string): DossierView
   const users = record<UtilisateursResponse>(dto.utilisateurs)
   return {
     uuid: text(dto.uuid) ?? requestedUuid,
-    status: coded(dto.statut, dossierStatuses),
+    status: text(dto.statut),
     submissionNumber: number(dto.numeroSoumission),
     submittedAt: text(dto.dateSoumission),
     companyName: general.legalName ?? general.tradeName,
@@ -266,7 +232,7 @@ export function mapDossierSummary(value: unknown): DossierSummaryView | null {
     companyUuid: text(dto.entrepriseUuid),
     companyName: text(dto.raisonSociale),
     taxId: text(dto.matriculeFiscale),
-    status: coded(dto.statut, dossierStatuses),
+    status: text(dto.statut),
     submissionNumber: number(dto.numeroSoumission),
     submittedAt: text(dto.dateSoumission),
   }

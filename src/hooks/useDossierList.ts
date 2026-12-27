@@ -7,7 +7,7 @@ export const PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
 const DEFAULT_SIZE = 20
 const DEFAULT_DIRECTION: SortDirection = 'asc'
 
-/** Reads the list query from the URL: `?statut=SOUMIS&statut=EN_COURS&page=1&size=20&sort=dateSoumission,desc`. */
+/** Reads the list query from the URL: `?statut=SOUMIS&statut=EN_COURS_VALIDATION&page=1&size=20&sort=dateSoumission,desc`. */
 export function parseListQuery(search: string | undefined): DossierListQuery {
   const params = new URLSearchParams(search ?? '')
   const statuts = [...new Set(params.getAll('statut').map((value) => value.trim().toUpperCase()).filter(Boolean))]

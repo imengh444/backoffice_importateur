@@ -1,6 +1,6 @@
 // Development mock of the agent API (no dependency): `npm run mock`, then `npm run dev`.
 // MOCK_PORT (default 8080) and MOCK_PAGE_FORMAT=paged (Spring Boot 3.3+ PagedModel instead of the classic Page).
-// The response shapes follow DossierDetailDtos and DossierResumeResponse; the enum values are assumptions.
+// The response shapes follow DossierDetailDtos and DossierResumeResponse; enum values follow src/api/dossier.enums.ts.
 import { createServer } from 'node:http'
 
 const port = Number(process.env.MOCK_PORT ?? 8080)
@@ -15,7 +15,7 @@ const companies = [
   ['Carthage Distribution', null, '1112223C/A/M/000', 'B01112232021'],
   ['Sahel Food Import', 'Sahel Food', '4445556D/N/M/000', 'B04445562018'],
 ]
-const statuses = ['SOUMIS', 'EN_COURS', 'A_CORRIGER', 'VALIDE', 'REJETE']
+const statuses = ['SOUMIS', 'EN_COURS_VALIDATION', 'A_CORRIGER', 'VALIDE', 'REJETE', 'BROUILLON']
 
 // 45 dossiers so that paging, filters and sorting can be exercised. Every 7th one has never been opened (uuid null).
 const dossiers = Array.from({ length: 45 }, (_, index) => {
@@ -43,13 +43,21 @@ const detail = (summary) => ({
   statut: summary.statut,
   numeroSoumission: summary.numeroSoumission,
   dateSoumission: summary.dateSoumission,
-  etapes: [
-    etape('INFOS_GENERALES', 1, 'Informations générales', 'VALIDEE'),
-    etape('INFOS_JURIDIQUES', 2, 'Dossier juridique', 'A_CORRIGER', 'Les statuts sont illisibles'),
-    etape('POINTS_VENTE', 3, 'Points de vente'),
-    etape('POINTS_STOCKAGE', 4, 'Points de stockage'),
-    etape('UTILISATEURS_DELEGUES', 5, 'Utilisateurs délégués'),
-  ],
+  etapes: (summary.etapes ??= summary.statut === 'BROUILLON'
+    ? [
+        etape('INFOS_GENERALES', 1, 'Informations générales'),
+        etape('INFOS_JURIDIQUES', 2, 'Dossier juridique'),
+        etape('POINTS_VENTE', 3, 'Points de vente', 'NON_SOUMISE'),
+        etape('DEPOTS_STOCKAGE', 4, 'Points de stockage', 'NON_SOUMISE'),
+        etape('DELEGUES', 5, 'Utilisateurs délégués', 'NON_SOUMISE'),
+      ]
+    : [
+        etape('INFOS_GENERALES', 1, 'Informations générales', 'VALIDEE'),
+        etape('INFOS_JURIDIQUES', 2, 'Dossier juridique', 'A_CORRIGER', 'Les statuts sont illisibles'),
+        etape('POINTS_VENTE', 3, 'Points de vente'),
+        etape('DEPOTS_STOCKAGE', 4, 'Points de stockage'),
+        etape('DELEGUES', 5, 'Utilisateurs délégués'),
+      ]),
   infosGenerales: {
     entrepriseUuid: summary.entrepriseUuid,
     raisonSociale: summary.raisonSociale,
@@ -149,6 +157,15 @@ createServer(async (req, res) => {
     if (action === 'rejeter' && !body?.motif?.trim()) return send(res, 400, { message: 'Le motif est obligatoire' })
     if (action === 'corriger' && !(Array.isArray(body?.etapes) && body.etapes.length)) return send(res, 400, { message: 'Au moins une étape est requise' })
     summary.statut = action === 'valider' ? 'VALIDE' : action === 'rejeter' ? 'REJETE' : 'A_CORRIGER'
+    const etapes = detail(summary).etapes
+    const now = new Date().toISOString()
+    if (action === 'valider') etapes.forEach((step) => Object.assign(step, { statut: 'VALIDEE', commentaire: null, dateDecision: now }))
+    if (action === 'corriger') {
+      for (const { etape: code, motif } of body.etapes) {
+        const step = etapes.find((candidate) => candidate.etape === code)
+        if (step) Object.assign(step, { statut: 'A_CORRIGER', commentaire: motif, dateDecision: now })
+      }
+    }
     return send(res, 204)
   }
 

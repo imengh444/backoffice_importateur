@@ -31,13 +31,16 @@ import { useDossier } from '../hooks/useDossier'
 import { describeApiError } from '../api/apiErrorMessage'
 import type { ApiError } from '../api/agentDossiers'
 import { useI18n } from '../i18nContext'
-import { statusLabels } from '../i18n'
-import { dossierTabMessages } from '../dossierSteps'
-import { DOSSIER_TABS } from '../api/dossierMapper'
+import { dossierTabDescriptions, stepName } from '../dossierSteps'
+import { DOSSIER_TABS, TAB_STEP } from '../api/dossierMapper'
+import { StatutDossier } from '../api/dossier.enums'
+import { statusLabel, statusTone } from '../statusDisplay'
 import { formatDate, formatDateTime } from '../format'
-import type { CodedStatus, CompanyTab, DossierStepView, DossierTab, DossierView, Status } from '../types'
+import type { CompanyTab, DossierStepView, DossierTab, DossierView } from '../types'
 
-const lockedDossierStatuses: Status[] = ['verified', 'rejected', 'changes']
+// The agent can decide on SOUMIS and EN_COURS_VALIDATION dossiers (and on unknown codes: the backend has the last word).
+// A_CORRIGER is with the representative, VALIDE and REJETE are final, BROUILLON has not been submitted yet.
+const lockedDossierStatuses: string[] = [StatutDossier.VALIDE, StatutDossier.REJETE, StatutDossier.A_CORRIGER, StatutDossier.BROUILLON]
 
 const tabIcons: Record<DossierTab, ReactElement> = {
   general: <PersonOutlineRounded />,
@@ -124,8 +127,8 @@ const parseYesNo = (value: string | null) => {
 function useDossierLabels() {
   const { language, t } = useI18n()
   return {
-    statusText: (coded: CodedStatus) => coded.status ? statusLabels[language][coded.status] : coded.code ?? '—',
-    stepName: (step: DossierStepView) => step.label ?? (step.tab ? t(dossierTabMessages[step.tab].step) : step.code),
+    stepStatusText: (step: DossierStepView) => statusLabel('step', step.status, language) || '—',
+    stepTitle: (step: DossierStepView) => stepName(step.code, language, step.label),
     yesNo: (value: string | null) => {
       const parsed = parseYesNo(value)
       return parsed === null ? '—' : parsed === undefined ? value ?? '—' : parsed ? t('yes') : t('no')
@@ -138,20 +141,20 @@ type DossierDetailProps = {
   refreshing: boolean
   refreshError: ApiError | null
   onReload: () => void
-  onDecided: (status: Status, message: string) => void
+  onDecided: (status: StatutDossier, message: string) => void
 }
 
 function DossierDetail({ dossier, refreshing, refreshError, onReload, onDecided }: DossierDetailProps) {
   const { language, t } = useI18n()
-  const { statusText, stepName, yesNo } = useDossierLabels()
+  const { stepStatusText, stepTitle, yesNo } = useDossierLabels()
   const [companyTab, setCompanyTab] = useState<CompanyTab>('general')
   const [decisionDialog, setDecisionDialog] = useState<DossierDecision | null>(null)
-  const dossierLocked = dossier.status.status !== null && lockedDossierStatuses.includes(dossier.status.status)
+  const dossierLocked = dossier.status !== null && lockedDossierStatuses.includes(dossier.status)
   const { general, legal } = dossier
   const stepFor = (tab: DossierTab) => dossier.steps.find((step) => step.tab === tab)
   const panelFor = (tab: DossierTab) => ({
-    title: t(dossierTabMessages[tab].step),
-    caption: t(dossierTabMessages[tab].description),
+    title: stepName(TAB_STEP[tab], language),
+    caption: t(dossierTabDescriptions[tab]),
     step: stepFor(tab),
     hasSteps: dossier.steps.length > 0,
   })
@@ -165,7 +168,7 @@ function DossierDetail({ dossier, refreshing, refreshError, onReload, onDecided 
         title={dossier.companyName ?? dossier.uuid}
         subtitle={t('companySubtitle')}
         icon={<BusinessRounded />}
-        trailing={<StatusPill status={dossier.status.status} code={dossier.status.code} />}
+        trailing={<StatusPill kind="dossier" code={dossier.status} />}
       />
       {refreshing && <LinearProgress className="dossier-refresh-progress" aria-label={t('refreshing')} />}
       {refreshError && (
@@ -178,8 +181,8 @@ function DossierDetail({ dossier, refreshing, refreshError, onReload, onDecided 
           const step = stepFor(tab)
           return (
             <button key={tab} className={companyTab === tab ? 'selected' : ''} onClick={() => setCompanyTab(tab)}>
-              {tabIcons[tab]}{t(dossierTabMessages[tab].tab)}
-              {step && <span className={`tab-badge status-${step.status.status ?? 'unknown'}`} title={`${t('stepStatus')} : ${statusText(step.status)}`} aria-label={statusText(step.status)} />}
+              {tabIcons[tab]}{stepName(TAB_STEP[tab], language)}
+              {step && <span className={`tab-badge status-${statusTone('step', step.status) ?? 'unknown'}`} title={`${t('stepStatus')} : ${stepStatusText(step)}`} aria-label={stepStatusText(step)} />}
             </button>
           )
         })}
@@ -278,7 +281,7 @@ function DossierDetail({ dossier, refreshing, refreshError, onReload, onDecided 
                   <div className="person-card" key={person.uuid ?? index}>
                     <div className="person-title">
                       <div><strong>{orDash(person.latinName)}</strong>{person.arabicName && <small dir="rtl">{person.arabicName}</small>}</div>
-                      <StatusPill status={person.account.status} code={person.account.code} />
+                      <StatusPill kind="account" code={person.account} />
                     </div>
                     {person.identityCertified
                       ? <span className="sync-label"><VerifiedUserRounded /> {t('identityCertified')}</span>
@@ -306,7 +309,7 @@ function DossierDetail({ dossier, refreshing, refreshError, onReload, onDecided 
                         <td><strong className="table-primary">{orDash(delegate.latinName)}</strong>{delegate.arabicName && <small className="table-secondary" dir="rtl">{delegate.arabicName}</small>}</td>
                         <td dir="ltr">{orDash(delegate.email)}</td>
                         <td>{orDash(delegate.post)}</td>
-                        <td><StatusPill status={delegate.account.status} code={delegate.account.code} /></td>
+                        <td><StatusPill kind="account" code={delegate.account} /></td>
                         <td>{formatDate(delegate.startDate, language)}</td>
                         <td>{formatDate(delegate.endDate, language)}</td>
                       </tr>
@@ -318,7 +321,7 @@ function DossierDetail({ dossier, refreshing, refreshError, onReload, onDecided 
           )}
           {companyTab === 'decision' && (
             <div className="panel detail-panel decision-panel">
-              <PanelHeading title={t('decisionTitle')} caption={t('ministry')} trailing={<StatusPill status={dossier.status.status} code={dossier.status.code} />} />
+              <PanelHeading title={t('decisionTitle')} caption={t('ministry')} trailing={<StatusPill kind="dossier" code={dossier.status} />} />
               <div className="decision-summary"><span className="decision-icon"><ShieldRounded /></span><div><strong>{dossier.companyName ?? dossier.uuid}</strong><p>{t('decisionHint')}</p></div></div>
               <div className="dossier-steps-summary">
                 <strong>{t('stepsSummary')}</strong>
@@ -327,8 +330,8 @@ function DossierDetail({ dossier, refreshing, refreshError, onReload, onDecided 
                     <ol>
                       {dossier.steps.map((step) => (
                         <li key={step.code}>
-                          <span className="step-summary-name">{stepName(step)}</span>
-                          <StatusPill status={step.status.status} code={step.status.code} />
+                          <span className="step-summary-name">{stepTitle(step)}</span>
+                          <StatusPill kind="step" code={step.status} />
                           {step.comment && <small className="step-summary-motif">{t('stepMotif')}: {step.comment}</small>}
                         </li>
                       ))}
@@ -336,7 +339,11 @@ function DossierDetail({ dossier, refreshing, refreshError, onReload, onDecided 
                   )
                   : <p className="step-summary-missing">{t('noSteps')}</p>}
               </div>
-              {dossierLocked && <Alert severity={dossier.status.status === 'changes' ? 'warning' : 'info'} className="decision-locked">{dossier.status.status === 'changes' ? t('decisionLockedChanges') : t('decisionLockedFinal')}</Alert>}
+              {dossierLocked && (
+                <Alert severity={dossier.status === StatutDossier.A_CORRIGER ? 'warning' : 'info'} className="decision-locked">
+                  {dossier.status === StatutDossier.A_CORRIGER ? t('decisionLockedChanges') : dossier.status === StatutDossier.BROUILLON ? t('decisionLockedDraft') : t('decisionLockedFinal')}
+                </Alert>
+              )}
               <div className="decision-actions">
                 <Button variant="contained" disabled={dossierLocked} onClick={() => setDecisionDialog('validate')} startIcon={<CheckCircleRounded />}>{t('agentValidate')}</Button>
                 <Button variant="outlined" color="warning" disabled={dossierLocked} onClick={() => setDecisionDialog('correct')} startIcon={<DescriptionRounded />}>{t('agentCorrect')}</Button>
@@ -349,7 +356,7 @@ function DossierDetail({ dossier, refreshing, refreshError, onReload, onDecided 
           <div className="panel aside-panel">
             <div className="aside-section-title"><span className="aside-title-icon"><ShieldRounded /></span><div><small>{t('institution')}</small><strong>{t('ministry')}</strong></div></div>
             <Divider />
-            <div className="aside-info-row"><span>{t('companyState')}</span><StatusPill status={dossier.status.status} code={dossier.status.code} /></div>
+            <div className="aside-info-row"><span>{t('companyState')}</span><StatusPill kind="dossier" code={dossier.status} /></div>
             <div className="aside-info-row"><span>{t('submissionNumber')}</span><strong>{orDash(dossier.submissionNumber)}</strong></div>
             <div className="aside-info-row"><span>{t('submitted')}</span><strong>{formatDateTime(dossier.submittedAt, language)}</strong></div>
             <div className="aside-info-row aside-uuid"><span>{t('dossierUuid')}</span><strong className="mono">{dossier.uuid}</strong></div>
@@ -382,7 +389,7 @@ function StepPanel({ title, caption, step, hasSteps, trailing, children }: StepP
       {step && (
         <div className="step-status-row">
           <span>{t('stepStatus')}</span>
-          <StatusPill status={step.status.status} code={step.status.code} />
+          <StatusPill kind="step" code={step.status} />
           {step.decidedAt && <small>{t('decidedOn').replace('{date}', formatDateTime(step.decidedAt, language))}</small>}
           {step.comment && <Alert severity="warning" className="step-motif"><strong>{t('stepMotif')}:</strong> {step.comment}</Alert>}
         </div>

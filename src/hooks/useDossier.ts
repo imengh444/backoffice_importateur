@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, fetchDossier } from '../api/agentDossiers'
 import { toApiError } from '../api/apiErrorMessage'
-import type { DossierView, Status } from '../types'
+import type { DossierView } from '../types'
+import type { StatutDossier } from '../api/dossier.enums'
 
 export type DossierState =
   | { kind: 'loading' }
@@ -34,8 +35,8 @@ export function useDossier(uuid: string) {
   }, [])
 
   /** Shows the outcome of a decision straight away, until the refreshed dossier arrives. */
-  const setStatus = useCallback((status: Status) => {
-    setState((previous) => previous.kind === 'ready' ? { ...previous, dossier: { ...previous.dossier, status: { status, code: null } } } : previous)
+  const setStatus = useCallback((status: StatutDossier) => {
+    setState((previous) => previous.kind === 'ready' ? { ...previous, dossier: { ...previous.dossier, status } } : previous)
   }, [])
 
   return { state, reload, setStatus }

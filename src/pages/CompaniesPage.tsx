@@ -22,8 +22,8 @@ import { PageHeading } from '../components/PageHeading'
 import { EmptyState } from '../components/EmptyState'
 import { StatusPill } from '../components/StatusPill'
 import { useI18n } from '../i18nContext'
-import { statusLabels } from '../i18n'
-import { DOSSIER_STATUS_FILTERS, dossierStatusOf } from '../api/dossierMapper'
+import { DOSSIER_STATUS_FILTERS } from '../api/dossierMapper'
+import { statusLabel } from '../statusDisplay'
 import { describeApiError } from '../api/apiErrorMessage'
 import type { DossierListQuery } from '../api/agentDossiers'
 import { PAGE_SIZE_OPTIONS, listQuerySearch, parseListQuery, useDossierList } from '../hooks/useDossierList'
@@ -48,10 +48,7 @@ export function CompaniesPage({ search, onSearchChange, onOpenDossier }: Compani
   const statusOptions = [...DOSSIER_STATUS_FILTERS, ...query.statuts.filter((code) => !(DOSSIER_STATUS_FILTERS as readonly string[]).includes(code))]
 
   const update = (changes: Partial<DossierListQuery>) => onSearchChange(listQuerySearch({ ...query, ...changes }))
-  const statusText = (code: string) => {
-    const status = dossierStatusOf(code)
-    return status ? statusLabels[language][status] : code
-  }
+  const statusText = (code: string) => statusLabel('dossier', code, language)
   const format = (template: string, values: Record<string, string | number>) =>
     Object.entries(values).reduce((text, [name, value]) => text.replace(`{${name}}`, typeof value === 'number' ? new Intl.NumberFormat(language).format(value) : value), template)
 
@@ -160,7 +157,7 @@ export function CompaniesPage({ search, onSearchChange, onOpenDossier }: Compani
                         <td><bdi className="mono">{row.taxId ?? '—'}</bdi></td>
                         <td>{row.submissionNumber ?? '—'}</td>
                         <td>{formatDateTime(row.submittedAt, language)}</td>
-                        <td><StatusPill status={row.status.status} code={row.status.code} /></td>
+                        <td><StatusPill kind="dossier" code={row.status} /></td>
                         <td>
                           <Tooltip title={open ? '' : t('dossierNeverOpened')}>
                             <span className="open-action-wrap">

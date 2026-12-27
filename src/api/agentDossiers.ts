@@ -1,20 +1,10 @@
 import { mapDossier, mapDossierSummary, normalizePage } from './dossierMapper'
+import type { CodeApi, EtapeDossier } from './dossier.enums'
 import type { DossierSummaryView, DossierView, PageView } from '../types'
 
 export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080').replace(/\/+$/, '')
 
-// Fallback EtapeDossier codes, used only when the dossier response has no `etapes`: the correction dialog
-// otherwise sends the real codes returned in `etapes[].etape`.
-// Confirmed: INFOS_JURIDIQUES, POINTS_VENTE. INFOS_GENERALES, DEPOTS_STOCKAGE and DELEGUES are guesses.
-export const DOSSIER_STEP_CODES = [
-  'INFOS_GENERALES',
-  'INFOS_JURIDIQUES',
-  'POINTS_VENTE',
-  'DEPOTS_STOCKAGE',
-  'DELEGUES',
-] as const
-
-export type CorrectionStep = { etape: string; motif: string }
+export type CorrectionStep = { etape: CodeApi<EtapeDossier>; motif: string }
 
 export type CorrectionRequest = { etapes: CorrectionStep[]; commentaire?: string }
 
