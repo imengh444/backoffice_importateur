@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, fetchDossiers, type DossierListQuery, type SortDirection } from '../api/agentDossiers'
+import { fetchDossiers, type DossierListQuery, type SortDirection } from '../api/agentDossiers'
+import type { ApiError } from '../api/httpClient'
 import { toApiError } from '../api/apiErrorMessage'
 import type { DossierSummaryView, PageView } from '../types'
 

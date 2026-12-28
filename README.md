@@ -9,11 +9,23 @@ npm install
 npm run dev
 ```
 
-Use the language buttons in the header to switch the interface. The app contains no sample data. The company files list and dossier detail are loaded from the backend; the dashboard, import operations and export have no endpoint yet, so they show zeros, "—" or empty states. A dossier can also be opened directly from its UUID (**Company files** page, or `/dossiers/{uuid}`). No authentication service is connected yet.
+Use the language buttons in the header to switch the interface. The app contains no sample data. The company files list and dossier detail are loaded from the backend; the dashboard, import operations and export have no endpoint yet, so they show zeros, "—" or empty states. A dossier can also be opened directly from its UUID (**Company files** page, or `/dossiers/{uuid}`). Every page except `/login` requires signing in (see **Authentication**).
 
 ## Backend API
 
 Set the base URL with `VITE_API_BASE_URL` (see `.env.example`; defaults to `http://localhost:8080`).
+
+All calls go through `request()` in `src/api/httpClient.ts`, which adds `Authorization: <tokenType> <accessToken>` (`Bearer` when `tokenType` is empty) to every list, detail and decision call.
+
+### Authentication
+
+`POST /api/backoffice/auth/login` with `{ "identifier": "...", "password": "..." }` (username or e-mail) returns `{ accessToken, refreshToken, tokenType, expiresIn, profil }`, where `profil` is `ProfilBackofficeResponse` (`uuid`, `username`, `email`, `role`, `institution`, `toutesInstitutions`). See `src/api/authApi.ts`.
+
+- **Roles:** `RoleType` and its fr/ar/en labels are in `src/api/auth.enums.ts`. Only the roles in `ROLES_BACKOFFICE_AUTORISES` (`AGENT`, `VALIDATEUR`, `ADMIN`, `SUPER_ADMIN`) may sign in; `IMPORTATEUR` and `DELEGUE` are refused right after the login call with a message, and nothing is stored.
+- **Session:** tokens, expiry time (now + `expiresIn` seconds) and profile are kept in `sessionStorage` (`src/auth/session.ts`), restored on reload and cleared on sign-out. Sign-out is client-side only (no logout endpoint is known).
+- **Expiry:** no refresh endpoint is known. When `expiresIn` runs out, or on any 401 response, the session is cleared and the app goes to `/login?redirect=<requested page>` with a "session expired" message; after signing in again the agent returns to that page. `refreshToken` is stored and `refreshSession` in `src/auth/session.ts` is the single place (TODO) to call a refresh endpoint later.
+- **Errors:** 400/401 = invalid credentials, network error, 5xx and other statuses each have a message in the 3 languages.
+- **Header:** shows the username, the role label and the institution, or "All institutions" when `toutesInstitutions` is true. `Institution` values are not published, so the code is shown raw.
 
 ### Dossier list
 
@@ -56,10 +68,22 @@ Decisions are possible on `SOUMIS` and `EN_COURS_VALIDATION` dossiers. They are 
 
 `npm run mock` starts a dependency-free mock of these endpoints on `http://127.0.0.1:8080` (`mock/server.mjs`): 45 dossiers covering every `StatutDossier`, some never opened, with the classic `Page` serialisation, or `MOCK_PAGE_FORMAT=paged npm run mock` for `PagedModel`. It also simulates errors: dossier `broken` and the status filter `BROKEN` return 500.
 
+The mock requires `Authorization: Bearer <token>` on `/api/agent/**` (401 otherwise) and implements the login. **Mock-only test accounts** (password `Mock@2026` for all, sign in with the username or the e-mail; they do not exist on the real backend):
+
+| Username | E-mail | Role | Institution |
+| --- | --- | --- | --- |
+| `validateur` | `validateur@commerce.gov.tn` | `VALIDATEUR` | `MINISTERE_COMMERCE` |
+| `agent` | `agent@commerce.gov.tn` | `AGENT` | `MINISTERE_COMMERCE` |
+| `superadmin` | `superadmin@commerce.gov.tn` | `SUPER_ADMIN` | null, `toutesInstitutions: true` |
+| `importateur` | `importateur@example.tn` | `IMPORTATEUR` | refused by the back-office |
+
+The identifier `error500` returns a 500. `MOCK_TOKEN_TTL=60 npm run mock` shortens the token validity (seconds, default 3600) to try the expiry.
+
 ## Routes
 
 | Path | Page |
 | --- | --- |
+| `/login` | Sign-in (`?redirect=/dossiers/{uuid}` reopens that page afterwards) |
 | `/` | Dashboard |
 | `/dossiers` | Company files: paged list with status filter (`?statut=…&page=…&size=…&sort=dateSoumission,desc`), plus open by UUID |
 | `/dossiers/{uuid}` | Dossier detail |
@@ -72,14 +96,15 @@ Routing uses the browser History API (`src/routing.ts`). `npm run dev` and `npm 
 ```text
 src/
   App.tsx              App shell: theme, RTL cache, routing, layout, snackbar
-  routing.ts           History-based routes (/, /dossiers?query, /dossiers/{uuid}, /operations)
+  routing.ts           History-based routes (/, /dossiers?query, /dossiers/{uuid}, /operations, /login?redirect)
+  auth/session.ts      Session store (sessionStorage), expiry, Authorization header, refresh TODO
   types.ts             Shared view types (DossierView, DossierSummaryView, PageView…)
   format.ts            Locale-aware date, file size and content type formatting
   dossierSteps.ts      Step names (from the enums) and descriptions of the 5 tabs
   statusDisplay.ts     Status labels (libelle) and colour tones
   i18n.ts              Translations (ar / fr / en)
   i18nContext.ts       I18nContext and useI18n() hook (language, rtl, t)
-  api/                 Backend client: dossier list + detail GET, decisions, DTOs, enums, mappers, error messages
+  api/                 Backend client: HTTP client (token), login, dossier list + detail GET, decisions, DTOs, enums, mappers, error messages
   hooks/useDossier.ts  Loads a dossier (loading / error / not found / refresh after a decision)
   hooks/useDossierList.ts  Loads a list page; URL query parsing/serialisation
   pages/               One file per menu page and detail view

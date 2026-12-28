@@ -1,5 +1,5 @@
 import type { MessageKey } from '../i18n'
-import { ApiError } from './agentDossiers'
+import { ApiError } from './httpClient'
 
 export const toApiError = (error: unknown) => (error instanceof ApiError ? error : new ApiError(null, ''))
 

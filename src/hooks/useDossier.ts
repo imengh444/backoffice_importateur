@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, fetchDossier } from '../api/agentDossiers'
+import { fetchDossier } from '../api/agentDossiers'
+import type { ApiError } from '../api/httpClient'
 import { toApiError } from '../api/apiErrorMessage'
 import type { DossierView } from '../types'
 import type { StatutDossier } from '../api/dossier.enums'

@@ -15,20 +15,28 @@ import { LanguageSwitch } from '../LanguageSwitch'
 import { useI18n } from '../../i18nContext'
 import type { Language } from '../../i18n'
 import type { Page } from '../../types'
+import type { ProfilBackoffice } from '../../auth/session'
+import { LIBELLES_ROLE } from '../../api/auth.enums'
+import { libelle } from '../../api/dossier.enums'
 
 type NavTarget = Exclude<Page, 'company-detail'>
 
 type HeaderProps = {
   page: Page
+  profil: ProfilBackoffice
   onNavigate: (page: NavTarget) => void
   onOpenReports: () => void
   onLanguageChange: (language: Language) => void
   onSignOut: () => void
 }
 
-export function Header({ page, onNavigate, onOpenReports, onLanguageChange, onSignOut }: HeaderProps) {
+export function Header({ page, profil, onNavigate, onOpenReports, onLanguageChange, onSignOut }: HeaderProps) {
   const { language, t } = useI18n()
   const [menuOpen, setMenuOpen] = useState(false)
+  const roleText = libelle(LIBELLES_ROLE, profil.role, language)
+  // Institution codes are not published yet: shown raw.
+  const scopeText = profil.toutesInstitutions ? t('allInstitutions') : profil.institution
+  const profileDetails = [roleText, scopeText].filter(Boolean).join(' · ')
 
   const isActive = (target: Page) => page === target || (target === 'companies' && page === 'company-detail')
 
@@ -52,9 +60,12 @@ export function Header({ page, onNavigate, onOpenReports, onLanguageChange, onSi
           <button className="icon-btn notification-btn" type="button" title={t('notifications')} aria-label={t('notifications')}>
             <NotificationsNoneRounded />
           </button>
-          <div className="profile">
+          <div className="profile" title={[profil.username || profil.email, profileDetails].filter(Boolean).join(' — ')}>
             <span className="profile-avatar"><PersonRounded /></span>
-            <span className="profile-copy"><strong>{t('role')}</strong></span>
+            <span className="profile-copy">
+              <strong>{profil.username || profil.email}</strong>
+              {profileDetails && <small>{profileDetails}</small>}
+            </span>
           </div>
           <button className="icon-btn logout-btn" type="button" title={t('signOut')} aria-label={t('signOut')} onClick={() => onSignOut()}>
             <LogoutRounded />

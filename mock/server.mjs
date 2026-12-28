@@ -1,10 +1,46 @@
 // Development mock of the agent API (no dependency): `npm run mock`, then `npm run dev`.
-// MOCK_PORT (default 8080) and MOCK_PAGE_FORMAT=paged (Spring Boot 3.3+ PagedModel instead of the classic Page).
+// MOCK_PORT (default 8080), MOCK_PAGE_FORMAT=paged (Spring Boot 3.3+ PagedModel instead of the classic Page)
+// and MOCK_TOKEN_TTL (access-token validity in seconds, default 3600).
+// POST /api/backoffice/auth/login issues tokens; every /api/agent/** call requires `Authorization: Bearer <token>`.
 // The response shapes follow DossierDetailDtos and DossierResumeResponse; enum values follow src/api/dossier.enums.ts.
 import { createServer } from 'node:http'
+import { randomUUID } from 'node:crypto'
 
 const port = Number(process.env.MOCK_PORT ?? 8080)
 const pagedModel = process.env.MOCK_PAGE_FORMAT === 'paged'
+const tokenTtl = Math.max(1, Number(process.env.MOCK_TOKEN_TTL ?? 3600) || 3600)
+
+// Mock-only test accounts (see README). Sign in with the username or the e-mail.
+const MOCK_PASSWORD = 'Mock@2026'
+const accounts = [
+  { username: 'validateur', email: 'validateur@commerce.gov.tn', role: 'VALIDATEUR', institution: 'MINISTERE_COMMERCE', toutesInstitutions: false },
+  { username: 'agent', email: 'agent@commerce.gov.tn', role: 'AGENT', institution: 'MINISTERE_COMMERCE', toutesInstitutions: false },
+  { username: 'superadmin', email: 'superadmin@commerce.gov.tn', role: 'SUPER_ADMIN', institution: null, toutesInstitutions: true },
+  { username: 'importateur', email: 'importateur@example.tn', role: 'IMPORTATEUR', institution: null, toutesInstitutions: false },
+].map((account, index) => ({ ...account, uuid: `22222222-0000-4000-8000-${String(index).padStart(12, '0')}` }))
+const backofficeRoles = new Set(['AGENT', 'VALIDATEUR', 'ADMIN', 'SUPER_ADMIN'])
+const tokens = new Map()
+
+const login = (body) => {
+  const identifier = typeof body?.identifier === 'string' ? body.identifier.trim().toLowerCase() : ''
+  if (!identifier || typeof body?.password !== 'string' || !body.password) return [400, { message: 'identifier et password sont obligatoires' }]
+  if (identifier === 'error500') return [500, { message: 'Erreur simulée' }]
+  const account = accounts.find((candidate) => candidate.username === identifier || candidate.email === identifier)
+  if (!account || body.password !== MOCK_PASSWORD) return [401, { message: 'Identifiants invalides' }]
+  const accessToken = randomUUID()
+  tokens.set(accessToken, { account, expiresAt: Date.now() + tokenTtl * 1000 })
+  const { uuid, username, email, role, institution, toutesInstitutions } = account
+  return [200, { accessToken, refreshToken: randomUUID(), tokenType: 'Bearer', expiresIn: tokenTtl, profil: { uuid, username, email, role, institution, toutesInstitutions } }]
+}
+
+/** null when the Bearer token is valid for the back-office, else [status, body]. */
+const authFailure = (req) => {
+  const [, token] = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '') ?? []
+  const entry = token && tokens.get(token)
+  if (!entry || entry.expiresAt <= Date.now()) return [401, { message: 'Authentification requise' }]
+  if (!backofficeRoles.has(entry.account.role)) return [403, { message: 'Accès refusé' }]
+  return null
+}
 
 const doc = (code, nom, contentType = 'application/pdf', taille = 245_760) => ({ code, nom, contentType, taille })
 const etape = (etape, ordre, libelle, statut = 'EN_ATTENTE', commentaire = null) => ({ etape, ordre, libelle, statut, commentaire, dateDecision: commentaire ? '2026-05-02T09:15:00Z' : null })
@@ -100,7 +136,7 @@ const send = (res, status, body) => {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type, Accept',
+    'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   })
   res.end(body === undefined ? '' : JSON.stringify(body))
@@ -133,6 +169,17 @@ createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`)
   console.log(req.method, url.pathname + url.search)
   if (req.method === 'OPTIONS') return send(res, 204)
+
+  if (req.method === 'POST' && url.pathname === '/api/backoffice/auth/login') {
+    const body = await readBody(req)
+    console.log('  login', body?.identifier)
+    return send(res, ...login(body))
+  }
+
+  if (url.pathname.startsWith('/api/agent/')) {
+    const failure = authFailure(req)
+    if (failure) return send(res, ...failure)
+  }
 
   if (req.method === 'GET' && url.pathname === '/api/agent/dossiers') {
     if (url.searchParams.getAll('statut').includes('BROKEN')) return send(res, 500, { message: 'Erreur simulée' })
@@ -170,4 +217,4 @@ createServer(async (req, res) => {
   }
 
   send(res, 404, { message: 'Not found' })
-}).listen(port, '127.0.0.1', () => console.log(`Mock agent API on http://127.0.0.1:${port} (${pagedModel ? 'PagedModel' : 'classic Page'})`))
+}).listen(port, '127.0.0.1', () => console.log(`Mock agent API on http://127.0.0.1:${port} (${pagedModel ? 'PagedModel' : 'classic Page'}, token TTL ${tokenTtl}s, password ${MOCK_PASSWORD})`))

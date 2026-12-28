@@ -1,8 +1,7 @@
 import { mapDossier, mapDossierSummary, normalizePage } from './dossierMapper'
 import type { CodeApi, EtapeDossier } from './dossier.enums'
 import type { DossierSummaryView, DossierView, PageView } from '../types'
-
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080').replace(/\/+$/, '')
+import { readJson, request } from './httpClient'
 
 export type CorrectionStep = { etape: CodeApi<EtapeDossier>; motif: string }
 
@@ -12,52 +11,12 @@ export type CorrectionRequest = { etapes: CorrectionStep[]; commentaire?: string
  * URL to download/view an attachment, from its `DocumentResponse.code`.
  * TODO: the download API is not specified yet. Return its URL here once known, e.g.
  * `${API_BASE_URL}/api/agent/documents/${encodeURIComponent(code)}`; until then every download action stays disabled.
+ * The /api/agent endpoints require the Bearer token, which a plain link does not send: the download will most likely
+ * have to go through `request()` (httpClient) and a Blob URL.
  */
 export function documentDownloadUrl(code: string | null): string | null {
   void code
   return null
-}
-
-export class ApiError extends Error {
-  readonly status: number | null
-
-  constructor(status: number | null, message: string) {
-    super(message)
-    this.name = 'ApiError'
-    this.status = status
-  }
-}
-
-async function readServerMessage(response: Response) {
-  try {
-    const text = await response.text()
-    if (!text) return ''
-    try {
-      const body: unknown = JSON.parse(text)
-      if (body && typeof body === 'object') {
-        const { message, detail, error } = body as Record<string, unknown>
-        const candidate = [message, detail, error].find((value) => typeof value === 'string' && value.trim())
-        if (typeof candidate === 'string') return candidate
-      }
-      return ''
-    } catch {
-      return text.length <= 300 ? text : ''
-    }
-  } catch {
-    return ''
-  }
-}
-
-async function request(path: string, init: RequestInit) {
-  let response: Response
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, init)
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error
-    throw new ApiError(null, '')
-  }
-  if (!response.ok) throw new ApiError(response.status, await readServerMessage(response))
-  return response
 }
 
 // Dossier detail and its 5 steps. Note the path differs from the decision endpoints (/api/agent/dossiers/...).
@@ -68,15 +27,6 @@ export async function fetchDossier(uuid: string, signal?: AbortSignal): Promise<
     signal,
   })
   return mapDossier(await readJson(response), uuid)
-}
-
-async function readJson(response: Response) {
-  try {
-    return (await response.json()) as unknown
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error
-    throw new ApiError(response.status, 'Invalid JSON response')
-  }
 }
 
 export type SortDirection = 'asc' | 'desc'

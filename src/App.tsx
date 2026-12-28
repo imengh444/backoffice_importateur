@@ -7,7 +7,8 @@ import { Alert, CssBaseline, Snackbar, ThemeProvider, createTheme } from '@mui/m
 import { ShieldRounded } from '@mui/icons-material'
 import type { Language } from './i18n'
 import { I18nContext, createI18nValue } from './i18nContext'
-import { useRoute } from './routing'
+import { routeFromTarget, routeTarget, useRoute } from './routing'
+import { endSession, renewOrExpire, startSession, useAuth, type AuthSession } from './auth/session'
 import { Header } from './components/layout/Header'
 import { ExportDialog } from './components/dialogs/ExportDialog'
 import { DashboardPage } from './pages/DashboardPage'
@@ -34,7 +35,7 @@ function App() {
   }, [currentListSearch])
   const [exportOpen, setExportOpen] = useState(false)
   const [snackbar, setSnackbar] = useState('')
-  const [authenticated, setAuthenticated] = useState(true)
+  const { session, ended } = useAuth()
 
   const i18n = useMemo(() => createI18nValue(language), [language])
   const { rtl, t } = i18n
@@ -70,15 +71,47 @@ function App() {
     document.documentElement.dir = rtl ? 'rtl' : 'ltr'
   }, [language, rtl])
 
-  if (!authenticated) {
+  // Route guard: every page except /login needs a session; the requested page is kept as `redirect`.
+  useEffect(() => {
+    if (!session && route.page !== 'login') {
+      const target = routeTarget(route)
+      navigate({ page: 'login', redirect: target === '/' ? undefined : target }, { replace: true })
+    } else if (session && route.page === 'login') {
+      navigate(route.redirect ? routeFromTarget(route.redirect) : { page: 'dashboard' }, { replace: true })
+    }
+  }, [session, route, navigate])
+
+  // The access token is valid for `expiresIn` seconds: end (or, later, refresh) the session when it runs out.
+  useEffect(() => {
+    if (!session || session.expiresAt === null) return
+    const delay = Math.min(Math.max(session.expiresAt - Date.now(), 0), 2_147_483_647)
+    const timer = window.setTimeout(() => void renewOrExpire(session), delay)
+    return () => window.clearTimeout(timer)
+  }, [session])
+
+  const signIn = (next: AuthSession) => {
+    setExportOpen(false)
+    setSnackbar('')
+    if (route.page === 'login') navigate(route.redirect ? routeFromTarget(route.redirect) : { page: 'dashboard' }, { replace: true })
+    startSession(next)
+  }
+
+  const signOut = () => {
+    navigate({ page: 'login' })
+    endSession('signedOut')
+  }
+
+  if (!session) {
     return (
       <I18nContext.Provider value={i18n}>
         <CacheProvider value={rtl ? rtlCache : ltrCache}>
-          <ThemeProvider theme={theme}><CssBaseline /><div className={`app-root login-root ${rtl ? 'is-rtl' : ''}`} dir={rtl ? 'rtl' : 'ltr'}><LoginPage onLanguageChange={setLanguage} onSignIn={() => setAuthenticated(true)} /></div></ThemeProvider>
+          <ThemeProvider theme={theme}><CssBaseline /><div className={`app-root login-root ${rtl ? 'is-rtl' : ''}`} dir={rtl ? 'rtl' : 'ltr'}><LoginPage ended={ended} onLanguageChange={setLanguage} onSignedIn={signIn} /></div></ThemeProvider>
         </CacheProvider>
       </I18nContext.Provider>
     )
   }
+  // Signed in on /login: the guard above redirects.
+  if (route.page === 'login') return null
 
   return (
     <I18nContext.Provider value={i18n}>
@@ -86,7 +119,7 @@ function App() {
         <ThemeProvider theme={theme}>
           <CssBaseline />
           <div className={`app-root ${rtl ? 'is-rtl' : ''}`} dir={rtl ? 'rtl' : 'ltr'}>
-            <Header page={route.page} onNavigate={(page) => navigate({ page })} onOpenReports={() => setExportOpen(true)} onLanguageChange={setLanguage} onSignOut={() => setAuthenticated(false)} />
+            <Header page={route.page} profil={session.profil} onNavigate={(page) => navigate({ page })} onOpenReports={() => setExportOpen(true)} onLanguageChange={setLanguage} onSignOut={signOut} />
             <div className="main-column">
               <main className="main-content">
                 {route.page === 'dashboard' && <DashboardPage onNavigate={(page) => navigate({ page })} onExport={() => setExportOpen(true)} />}

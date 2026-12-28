@@ -56,7 +56,8 @@ button { font: inherit; }
 .profile { display: flex; align-items: center; gap: 9px; padding-inline: 10px 4px; border-inline-start: 1px solid rgba(255,255,255,.12); margin-inline-start: 4px; }
 .profile-avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--gold); color: var(--navy); flex: 0 0 auto; }
 .profile-avatar svg { font-size: 19px; }
-.profile-copy strong, .profile-copy small { display: block; white-space: nowrap; }
+.profile-copy { min-width: 0; max-width: 260px; }
+.profile-copy strong, .profile-copy small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .profile-copy strong { font-size: 12px; font-weight: 700; }
 .profile-copy small { font-size: 10px; color: #b9c1ce; margin-top: 2px; }
 .main-nav { background: var(--navy-2); }
@@ -373,6 +374,7 @@ button { font: inherit; }
 .login-card .MuiOutlinedInput-notchedOutline { border-color: #dfe3e8; }
 .login-card .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(230,173,32,.12); }
 .login-card .MuiInputLabel-root.Mui-focused { color: var(--navy); }
+.login-card .login-alert { border-radius: 8px; margin-top: -8px; }
 .login-card .login-submit { height: 48px; border-radius: 8px; justify-content: center; gap: 8px; font-size: 14px; margin-top: 4px; }
 .login-submit-icon { font-size: 18px !important; }
 .is-rtl .login-submit-icon { transform: scaleX(-1); }

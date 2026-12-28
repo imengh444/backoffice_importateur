@@ -10,12 +10,8 @@ import { useI18n } from '../../i18nContext'
 import { dossierTabDescriptions, stepName } from '../../dossierSteps'
 import { tabOfStep } from '../../api/dossierMapper'
 import { EtapeDossier, StatutDossier } from '../../api/dossier.enums'
-import {
-  corrigerDossier,
-  type ApiError,
-  rejeterDossier,
-  validerDossier,
-} from '../../api/agentDossiers'
+import { corrigerDossier, rejeterDossier, validerDossier } from '../../api/agentDossiers'
+import type { ApiError } from '../../api/httpClient'
 import { describeApiError, toApiError } from '../../api/apiErrorMessage'
 import type { DossierTab, DossierView } from '../../types'
 

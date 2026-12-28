@@ -39,7 +39,7 @@ export type CodeApi<T extends string> = T | (string & {})
 
 export type Langue = 'fr' | 'ar' | 'en'
 
-type Libelle = Record<Langue, string>
+export type Libelle = Record<Langue, string>
 
 export const LIBELLES_STATUT_DOSSIER: Record<StatutDossier, Libelle> = {
   [StatutDossier.BROUILLON]: { fr: 'Brouillon', ar: 'مسودة', en: 'Draft' },
