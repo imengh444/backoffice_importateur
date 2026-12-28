@@ -15,17 +15,32 @@ Use the language buttons in the header to switch the interface. The app contains
 
 Set the base URL with `VITE_API_BASE_URL` (see `.env.example`; defaults to `http://localhost:8080`).
 
-All calls go through `request()` in `src/api/httpClient.ts`, which adds `Authorization: <tokenType> <accessToken>` (`Bearer` when `tokenType` is empty) to every list, detail and decision call.
+Every list, detail and decision call goes through `request()` in `src/api/httpClient.ts`, which adds `Authorization: <tokenType> <accessToken>` (the backend sends `Bearer`; `Bearer` is also used when `tokenType` is empty) and handles the token refresh (see **Authentication**).
 
 ### Authentication
 
-`POST /api/backoffice/auth/login` with `{ "identifier": "...", "password": "..." }` (username or e-mail) returns `{ accessToken, refreshToken, tokenType, expiresIn, profil }`, where `profil` is `ProfilBackofficeResponse` (`uuid`, `username`, `email`, `role`, `institution`, `toutesInstitutions`). See `src/api/authApi.ts`.
+`src/api/authApi.ts` calls the three endpoints with `src/api/transport.ts` directly, so they never trigger a refresh themselves:
 
-- **Roles:** `RoleType` and its fr/ar/en labels are in `src/api/auth.enums.ts`. Only the roles in `ROLES_BACKOFFICE_AUTORISES` (`AGENT`, `VALIDATEUR`, `ADMIN`, `SUPER_ADMIN`) may sign in; `IMPORTATEUR` and `DELEGUE` are refused right after the login call with a message, and nothing is stored.
-- **Session:** tokens, expiry time (now + `expiresIn` seconds) and profile are kept in `sessionStorage` (`src/auth/session.ts`), restored on reload and cleared on sign-out. Sign-out is client-side only (no logout endpoint is known).
-- **Expiry:** no refresh endpoint is known. When `expiresIn` runs out, or on any 401 response, the session is cleared and the app goes to `/login?redirect=<requested page>` with a "session expired" message; after signing in again the agent returns to that page. `refreshToken` is stored and `refreshSession` in `src/auth/session.ts` is the single place (TODO) to call a refresh endpoint later.
-- **Errors:** 400/401 = invalid credentials, network error, 5xx and other statuses each have a message in the 3 languages.
-- **Header:** shows the username, the role label and the institution, or "All institutions" when `toutesInstitutions` is true. `Institution` values are not published, so the code is shown raw.
+| Endpoint | Body | Response |
+| --- | --- | --- |
+| `POST /api/backoffice/auth/login` | `{ "identifier": "...", "password": "..." }` (username or e-mail) | `{ accessToken, refreshToken, tokenType, expiresIn, profil }` |
+| `POST /api/backoffice/auth/refresh` | `{ "refreshToken": "..." }` | assumed to be the login shape; a missing `refreshToken` keeps the current one |
+| `POST /api/backoffice/auth/logout` | `{ "refreshToken": "..." }` (+ `Authorization` if present) | nothing; always OK |
+
+`profil` is `ProfilBackofficeResponse` (`uuid`, `username`, `email`, `role`, `institution`, `toutesInstitutions`).
+
+- **Roles:** `RoleType` and `Institution` (`INSSPA`, `COMMERCE`, `INDUSTRY`), with their fr/ar/en labels, are in `src/api/auth.enums.ts`. Only the roles in `ROLES_BACKOFFICE_AUTORISES` (`AGENT`, `VALIDATEUR`) may sign in. Every other role is refused after the login call (nothing is stored) and after each refresh (the session is closed). An unknown institution code is shown raw.
+- **Session:** tokens, expiry time (now + `expiresIn` seconds) and profile are kept in `sessionStorage` (`src/auth/session.ts`), restored on reload and cleared on sign-out.
+- **Refresh** (`src/auth/renewal.ts`): proactively 30 s before expiry (halfway through the validity when it is under a minute), and on any 401 from an API call, which is then retried once. Concurrent 401s share a single refresh call. The new tokens and profile replace the stored ones, and the role is checked again.
+- **Refresh failures:** the session is cleared and the app goes to `/login?redirect=<requested page>` with a message:
+  - `SESSION_EXPIREE`, any other 401 and any other 4xx: "session expired";
+  - `PORTAIL_BACKOFFICE_REFUSE` (403): "your profile no longer gives access to the back-office";
+  - `COMPTE_SANS_INSTITUTION` (403): "your account is no longer attached to an institution".
+
+  The JSON field carrying the error code is not specified: `readErrorCode` (`src/api/transport.ts`) takes the first of `code`, `error`, `erreur` and `message` whose value is an UPPER_SNAKE_CASE code. A network error or 5xx during a refresh does not sign out: a warning is shown, the session is kept and the refresh is retried every 15 s (or on the next API call). A request that gets a 401 again after a successful refresh closes the session.
+- **Sign-out:** the local tokens are cleared at once, then `POST /logout` is sent; its result and errors are ignored.
+- **Login errors:** 400/401 = invalid credentials, network error, 5xx and other statuses each have a message in the 3 languages.
+- **Header:** shows the username, the role label and the institution (short label, full name in the tooltip), or "All institutions" when `toutesInstitutions` is true.
 
 ### Dossier list
 
@@ -68,16 +83,21 @@ Decisions are possible on `SOUMIS` and `EN_COURS_VALIDATION` dossiers. They are 
 
 `npm run mock` starts a dependency-free mock of these endpoints on `http://127.0.0.1:8080` (`mock/server.mjs`): 45 dossiers covering every `StatutDossier`, some never opened, with the classic `Page` serialisation, or `MOCK_PAGE_FORMAT=paged npm run mock` for `PagedModel`. It also simulates errors: dossier `broken` and the status filter `BROKEN` return 500.
 
-The mock requires `Authorization: Bearer <token>` on `/api/agent/**` (401 otherwise) and implements the login. **Mock-only test accounts** (password `Mock@2026` for all, sign in with the username or the e-mail; they do not exist on the real backend):
+The mock implements login, refresh (single-use refresh tokens, rotated on each refresh) and logout, and requires `Authorization: Bearer <token>` on `/api/agent/**` (401 otherwise). **Mock-only test accounts** (password `Mock@2026` for all, sign in with the username or the e-mail; they do not exist on the real backend):
 
-| Username | E-mail | Role | Institution |
+| Username | Role | Institution | Behaviour |
 | --- | --- | --- | --- |
-| `validateur` | `validateur@commerce.gov.tn` | `VALIDATEUR` | `MINISTERE_COMMERCE` |
-| `agent` | `agent@commerce.gov.tn` | `AGENT` | `MINISTERE_COMMERCE` |
-| `superadmin` | `superadmin@commerce.gov.tn` | `SUPER_ADMIN` | null, `toutesInstitutions: true` |
-| `importateur` | `importateur@example.tn` | `IMPORTATEUR` | refused by the back-office |
+| `validateur` | `VALIDATEUR` | `COMMERCE` | normal |
+| `agent` | `AGENT` | `INSSPA` | normal |
+| `agentIndustrie` | `AGENT` | `INDUSTRY` | normal |
+| `superadmin` | `SUPER_ADMIN` | null, `toutesInstitutions: true` | refused at login |
+| `importateur` | `IMPORTATEUR` | null | refused at login |
+| `suspendu` | `AGENT` | `COMMERCE` | refresh fails: 401 `{ "code": "SESSION_EXPIREE" }`, all its sessions closed |
+| `roleRetire` | `VALIDATEUR` | `COMMERCE` | refresh fails: 403 `{ "error": "PORTAIL_BACKOFFICE_REFUSE" }` |
+| `sansInstitution` | `AGENT` | `COMMERCE` | refresh fails: 403 `{ "erreur": "COMPTE_SANS_INSTITUTION" }` |
+| `roleModifie` | `AGENT` | `COMMERCE` | refresh succeeds but returns role `DELEGUE` (refused by the front) |
 
-The identifier `error500` returns a 500. `MOCK_TOKEN_TTL=60 npm run mock` shortens the token validity (seconds, default 3600) to try the expiry.
+The identifier `error500` returns a 500. `MOCK_TOKEN_TTL=6 npm run mock` shortens the token validity (seconds, default 3600) to watch the proactive refresh. `POST /__mock/expire-access-tokens` (mock only) forgets every access token while keeping the refresh tokens, to try the 401 → refresh → retry path; the error accounts fail on their first refresh.
 
 ## Routes
 
@@ -97,14 +117,15 @@ Routing uses the browser History API (`src/routing.ts`). `npm run dev` and `npm 
 src/
   App.tsx              App shell: theme, RTL cache, routing, layout, snackbar
   routing.ts           History-based routes (/, /dossiers?query, /dossiers/{uuid}, /operations, /login?redirect)
-  auth/session.ts      Session store (sessionStorage), expiry, Authorization header, refresh TODO
+  auth/session.ts      Session store (sessionStorage), expiry, Authorization header
+  auth/renewal.ts      Token refresh (single-flight, error codes) and sign-out
   types.ts             Shared view types (DossierView, DossierSummaryView, PageView…)
   format.ts            Locale-aware date, file size and content type formatting
   dossierSteps.ts      Step names (from the enums) and descriptions of the 5 tabs
   statusDisplay.ts     Status labels (libelle) and colour tones
   i18n.ts              Translations (ar / fr / en)
   i18nContext.ts       I18nContext and useI18n() hook (language, rtl, t)
-  api/                 Backend client: HTTP client (token), login, dossier list + detail GET, decisions, DTOs, enums, mappers, error messages
+  api/                 Backend client: transport + HTTP client (token, refresh on 401), login/refresh/logout, dossier list + detail GET, decisions, DTOs, enums, mappers, error messages
   hooks/useDossier.ts  Loads a dossier (loading / error / not found / refresh after a decision)
   hooks/useDossierList.ts  Loads a list page; URL query parsing/serialisation
   pages/               One file per menu page and detail view

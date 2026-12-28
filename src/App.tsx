@@ -8,7 +8,8 @@ import { ShieldRounded } from '@mui/icons-material'
 import type { Language } from './i18n'
 import { I18nContext, createI18nValue } from './i18nContext'
 import { routeFromTarget, routeTarget, useRoute } from './routing'
-import { endSession, renewOrExpire, startSession, useAuth, type AuthSession } from './auth/session'
+import { refreshDelay, startSession, useAuth, type AuthSession } from './auth/session'
+import { renewSession, signOut as closeSession } from './auth/renewal'
 import { Header } from './components/layout/Header'
 import { ExportDialog } from './components/dialogs/ExportDialog'
 import { DashboardPage } from './pages/DashboardPage'
@@ -24,6 +25,10 @@ const rtlCache = createCache({
 })
 const ltrCache = createCache({ key: 'mui' })
 
+/** Delay before retrying a refresh that could not reach the server. */
+const RENEWAL_RETRY_MS = 15_000
+const MAX_TIMEOUT_MS = 2_147_483_647
+
 function App() {
   const [language, setLanguage] = useState<Language>('ar')
   const [route, navigate] = useRoute()
@@ -35,7 +40,7 @@ function App() {
   }, [currentListSearch])
   const [exportOpen, setExportOpen] = useState(false)
   const [snackbar, setSnackbar] = useState('')
-  const { session, ended } = useAuth()
+  const { session, ended, renewalIssue } = useAuth()
 
   const i18n = useMemo(() => createI18nValue(language), [language])
   const { rtl, t } = i18n
@@ -81,12 +86,24 @@ function App() {
     }
   }, [session, route, navigate])
 
-  // The access token is valid for `expiresIn` seconds: end (or, later, refresh) the session when it runs out.
+  // Proactive refresh shortly before the access token expires (see refreshDelay). A new session re-arms the timer;
+  // when the server cannot be reached the session is kept and the refresh retried.
   useEffect(() => {
-    if (!session || session.expiresAt === null) return
-    const delay = Math.min(Math.max(session.expiresAt - Date.now(), 0), 2_147_483_647)
-    const timer = window.setTimeout(() => void renewOrExpire(session), delay)
-    return () => window.clearTimeout(timer)
+    if (!session) return
+    const delay = refreshDelay(session)
+    if (delay === null) return
+    let active = true
+    let timer = 0
+    const attempt = () => {
+      void renewSession(session).then((outcome) => {
+        if (active && outcome.kind === 'unavailable') timer = window.setTimeout(attempt, RENEWAL_RETRY_MS)
+      })
+    }
+    timer = window.setTimeout(attempt, Math.min(delay, MAX_TIMEOUT_MS))
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
   }, [session])
 
   const signIn = (next: AuthSession) => {
@@ -98,7 +115,7 @@ function App() {
 
   const signOut = () => {
     navigate({ page: 'login' })
-    endSession('signedOut')
+    closeSession()
   }
 
   if (!session) {
@@ -136,6 +153,11 @@ function App() {
               </main>
             </div>
             {exportOpen && <ExportDialog onClose={() => setExportOpen(false)} />}
+            <Snackbar open={Boolean(renewalIssue)} anchorOrigin={{ vertical: 'top', horizontal: 'center' }}>
+              <Alert severity="warning" variant="filled" role="alert">
+                {renewalIssue && (renewalIssue.status === null ? t('sessionRenewalNetwork') : t('sessionRenewalServer').replace('{status}', String(renewalIssue.status)))}
+              </Alert>
+            </Snackbar>
             <Snackbar open={Boolean(snackbar)} autoHideDuration={3600} onClose={() => setSnackbar('')} anchorOrigin={{ vertical: 'bottom', horizontal: rtl ? 'left' : 'right' }}>
               <Alert severity="success" variant="filled" onClose={() => setSnackbar('')}>{snackbar}</Alert>
             </Snackbar>

@@ -8,7 +8,7 @@ import type { Language, MessageKey } from '../i18n'
 import { login, LoginRefusedError } from '../api/authApi'
 import { LIBELLES_ROLE } from '../api/auth.enums'
 import { libelle } from '../api/dossier.enums'
-import { ApiError } from '../api/httpClient'
+import { ApiError } from '../api/transport'
 import type { AuthSession, SessionEnd } from '../auth/session'
 
 type LoginPageProps = {
@@ -19,6 +19,13 @@ type LoginPageProps = {
 }
 
 type LoginFailure = { key: MessageKey; values?: Record<string, string> }
+
+const ENDED_MESSAGES: Record<Exclude<SessionEnd, null>, { key: MessageKey; severity: 'warning' | 'info' | 'error' }> = {
+  expired: { key: 'sessionExpired', severity: 'warning' },
+  roleRevoked: { key: 'sessionRoleRevoked', severity: 'error' },
+  noInstitution: { key: 'sessionNoInstitution', severity: 'error' },
+  signedOut: { key: 'signedOut', severity: 'info' },
+}
 
 function loginFailure(error: unknown): LoginFailure {
   if (error instanceof LoginRefusedError) return { key: 'loginErrorRole', values: { role: error.role } }
@@ -86,7 +93,7 @@ export function LoginPage({ ended, onLanguageChange, onSignedIn }: LoginPageProp
           {failure ? (
             <Alert severity="error" className="login-alert" role="alert">{failureText}</Alert>
           ) : ended && (
-            <Alert severity={ended === 'expired' ? 'warning' : 'info'} className="login-alert">{t(ended === 'expired' ? 'sessionExpired' : 'signedOut')}</Alert>
+            <Alert severity={ENDED_MESSAGES[ended].severity} className="login-alert">{t(ENDED_MESSAGES[ended].key)}</Alert>
           )}
           <TextField
             fullWidth

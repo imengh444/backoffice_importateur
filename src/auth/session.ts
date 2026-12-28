@@ -1,49 +1,62 @@
 import { useSyncExternalStore } from 'react'
 import type { CodeApi } from '../api/dossier.enums'
-import { estRoleBackoffice, type RoleType } from '../api/auth.enums'
+import { estRoleBackoffice, type Institution, type RoleType } from '../api/auth.enums'
 
-/** ProfilBackofficeResponse of POST /api/backoffice/auth/login. */
+/** ProfilBackofficeResponse of the login and refresh responses. */
 export type ProfilBackoffice = {
   uuid: string
   username: string
   email: string
   role: CodeApi<RoleType>
-  /** Institution code (values not published, shown raw); null for SUPER_ADMIN. */
-  institution: CodeApi<string> | null
+  /** Institution code; null for SUPER_ADMIN. Unknown codes are shown raw. */
+  institution: CodeApi<Institution> | null
   /** true = visibility on the 3 institutions (SUPER_ADMIN). */
   toutesInstitutions: boolean
 }
 
 export type AuthSession = {
   accessToken: string
-  /** Kept for the future refresh call (see refreshSession). */
+  /** Sent to /refresh and /logout; null if the server gave none (the session then simply expires). */
   refreshToken: string | null
   tokenType: string
-  /** Epoch ms computed from `expiresIn` at login; null when the server gave no usable value (only a 401 ends it). */
+  /** Epoch ms when the tokens were received. */
+  obtainedAt: number
+  /** Epoch ms computed from `expiresIn`; null when the server gave no usable value (only a 401 then triggers a refresh). */
   expiresAt: number | null
   profil: ProfilBackoffice
 }
 
-/** Why there is no session: the token expired / was refused (401), or the user signed out. */
-export type SessionEnd = 'expired' | 'signedOut' | null
+/**
+ * Why there is no session:
+ * - expired: the token or the refresh token is no longer valid (SESSION_EXPIREE, 401…);
+ * - roleRevoked: the role no longer gives access to the back-office (PORTAIL_BACKOFFICE_REFUSE, or a refused role in the refresh response);
+ * - noInstitution: the account is no longer attached to an institution (COMPTE_SANS_INSTITUTION);
+ * - signedOut: the user signed out.
+ */
+export type SessionEnd = 'expired' | 'roleRevoked' | 'noInstitution' | 'signedOut' | null
 
-export type AuthState = { session: AuthSession | null; ended: SessionEnd }
+/** The last refresh attempt could not reach the server (network error or 5xx): the session is kept and retried. */
+export type RenewalIssue = { status: number | null }
+
+export type AuthState = { session: AuthSession | null; ended: SessionEnd; renewalIssue: RenewalIssue | null }
 
 const STORAGE_KEY = 'pni.backoffice.session'
 
 const isString = (value: unknown): value is string => typeof value === 'string'
+const isTime = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 
 function parseStoredSession(raw: unknown): AuthSession | null {
   if (!raw || typeof raw !== 'object') return null
-  const { accessToken, refreshToken, tokenType, expiresAt, profil } = raw as Record<string, unknown>
+  const { accessToken, refreshToken, tokenType, obtainedAt, expiresAt, profil } = raw as Record<string, unknown>
   if (!isString(accessToken) || !accessToken || !profil || typeof profil !== 'object') return null
   const { uuid, username, email, role, institution, toutesInstitutions } = profil as Record<string, unknown>
   if (!isString(role) || !estRoleBackoffice(role)) return null
   return {
     accessToken,
-    refreshToken: isString(refreshToken) ? refreshToken : null,
+    refreshToken: isString(refreshToken) && refreshToken ? refreshToken : null,
     tokenType: isString(tokenType) ? tokenType : '',
-    expiresAt: typeof expiresAt === 'number' && Number.isFinite(expiresAt) ? expiresAt : null,
+    obtainedAt: isTime(obtainedAt) ? obtainedAt : Date.now(),
+    expiresAt: isTime(expiresAt) ? expiresAt : null,
     profil: {
       uuid: isString(uuid) ? uuid : '',
       username: isString(username) ? username : '',
@@ -57,16 +70,27 @@ function parseStoredSession(raw: unknown): AuthSession | null {
 
 export const isSessionExpired = (session: AuthSession, now = Date.now()) => session.expiresAt !== null && now >= session.expiresAt
 
+/**
+ * Milliseconds before the proactive refresh: 30 s before `expiresAt`, or halfway through the validity when it is
+ * shorter than a minute. Without a refresh token this is the expiry itself. null = no expiry known.
+ */
+export function refreshDelay(session: AuthSession, now = Date.now()): number | null {
+  if (session.expiresAt === null) return null
+  const lead = session.refreshToken ? Math.min(30_000, Math.max(session.expiresAt - session.obtainedAt, 0) / 2) : 0
+  return Math.max(session.expiresAt - lead - now, 0)
+}
+
 function readStoredState(): AuthState {
   try {
     const stored = window.sessionStorage.getItem(STORAGE_KEY)
-    if (!stored) return { session: null, ended: null }
+    if (!stored) return { session: null, ended: null, renewalIssue: null }
     const session = parseStoredSession(JSON.parse(stored))
-    if (session && !isSessionExpired(session)) return { session, ended: null }
+    // An expired access token is kept when it can still be refreshed: the first API call (or the timer) renews it.
+    if (session && (session.refreshToken || !isSessionExpired(session))) return { session, ended: null, renewalIssue: null }
     window.sessionStorage.removeItem(STORAGE_KEY)
-    return { session: null, ended: session ? 'expired' : null }
+    return { session: null, ended: session ? 'expired' : null, renewalIssue: null }
   } catch {
-    return { session: null, ended: null }
+    return { session: null, ended: null, renewalIssue: null }
   }
 }
 
@@ -83,8 +107,8 @@ let state: AuthState = readStoredState()
 const listeners = new Set<() => void>()
 
 function setState(next: AuthState) {
+  if (next.session !== state.session) writeStoredSession(next.session)
   state = next
-  writeStoredSession(next.session)
   listeners.forEach((listener) => listener())
 }
 
@@ -99,37 +123,18 @@ export function subscribeAuth(listener: () => void) {
 
 export const useAuth = () => useSyncExternalStore(subscribeAuth, getAuthState)
 
-export const startSession = (session: AuthSession) => setState({ session, ended: null })
+/** Stores a new session (login or refresh). */
+export const startSession = (session: AuthSession) => setState({ session, ended: null, renewalIssue: null })
 
-/** Client-side logout / expiry: no logout endpoint is known, the tokens are simply forgotten. */
+/** Forgets the tokens locally. The /logout call is made by signOut (auth/renewal.ts). */
 export function endSession(reason: Exclude<SessionEnd, null>) {
-  if (state.session || state.ended !== reason) setState({ session: null, ended: reason })
+  if (state.session || state.ended !== reason) setState({ session: null, ended: reason, renewalIssue: null })
+}
+
+export function setRenewalIssue(renewalIssue: RenewalIssue | null) {
+  const current = state.renewalIssue
+  const unchanged = renewalIssue === null ? current === null : current !== null && current.status === renewalIssue.status
+  if (state.session && !unchanged) setState({ ...state, renewalIssue })
 }
 
 export const authorizationHeader = (session: AuthSession) => `${session.tokenType.trim() || 'Bearer'} ${session.accessToken}`
-
-/**
- * TODO: no refresh endpoint is specified yet. Once it is, call it here with `session.refreshToken`
- * and return the new session (it is then stored and the failed request is retried once).
- * Until then every expiry or 401 ends the session.
- */
-async function refreshSession(session: AuthSession): Promise<AuthSession | null> {
-  void session
-  return null
-}
-
-/**
- * Called when `session` expired or got a 401. Does nothing if another session replaced it meanwhile.
- * Returns true when a valid session is available afterwards (renewed, or replaced by a new login).
- */
-export async function renewOrExpire(session: AuthSession): Promise<boolean> {
-  if (state.session?.accessToken !== session.accessToken) return state.session !== null
-  const renewed = await refreshSession(session)
-  if (state.session?.accessToken !== session.accessToken) return state.session !== null
-  if (renewed) {
-    startSession(renewed)
-    return true
-  }
-  endSession('expired')
-  return false
-}

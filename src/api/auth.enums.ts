@@ -1,4 +1,4 @@
-// auth.enums.ts : doit rester aligné avec l'enum Java RoleType du back-end
+// auth.enums.ts : doit rester aligné avec les enums Java RoleType et Institution du back-end
 import type { Libelle } from './dossier.enums'
 
 export const RoleType = {
@@ -20,13 +20,26 @@ export const LIBELLES_ROLE: Record<RoleType, Libelle> = {
   [RoleType.SUPER_ADMIN]: { fr: 'Super administrateur', ar: 'مشرف عام', en: 'Super administrator' },
 }
 
-/** Roles allowed to sign in to the back-office. IMPORTATEUR and DELEGUE (front-office users) are refused. */
-export const ROLES_BACKOFFICE_AUTORISES: readonly RoleType[] = [
-  RoleType.AGENT,
-  RoleType.VALIDATEUR,
-  RoleType.ADMIN,
-  RoleType.SUPER_ADMIN,
-]
+/** Roles allowed to sign in to the back-office; every other role is refused after login and after each refresh. */
+export const ROLES_BACKOFFICE_AUTORISES: readonly RoleType[] = [RoleType.AGENT, RoleType.VALIDATEUR]
 
 export const estRoleBackoffice = (role: string | null | undefined): role is RoleType =>
   !!role && (ROLES_BACKOFFICE_AUTORISES as readonly string[]).includes(role)
+
+export const Institution = {
+  INSSPA: 'INSSPA',
+  COMMERCE: 'COMMERCE',
+  INDUSTRY: 'INDUSTRY',
+} as const
+export type Institution = (typeof Institution)[keyof typeof Institution]
+
+export const LIBELLES_INSTITUTION: Record<Institution, Libelle> = {
+  [Institution.INSSPA]: { fr: 'INSSPA', ar: 'الهيئة الوطنية للسلامة الصحية للمنتجات الغذائية', en: 'INSSPA' },
+  [Institution.COMMERCE]: { fr: 'Ministère du Commerce', ar: 'وزارة التجارة', en: 'Ministry of Trade' },
+  [Institution.INDUSTRY]: { fr: "Ministère de l'Industrie", ar: 'وزارة الصناعة', en: 'Ministry of Industry' },
+}
+
+/** Short labels for tight places (header); institutions not listed here use LIBELLES_INSTITUTION. */
+export const LIBELLES_INSTITUTION_COURTS: Partial<Record<Institution, Libelle>> = {
+  [Institution.INSSPA]: { fr: 'INSSPA', ar: 'INSSPA', en: 'INSSPA' },
+}

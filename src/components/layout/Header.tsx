@@ -16,7 +16,7 @@ import { useI18n } from '../../i18nContext'
 import type { Language } from '../../i18n'
 import type { Page } from '../../types'
 import type { ProfilBackoffice } from '../../auth/session'
-import { LIBELLES_ROLE } from '../../api/auth.enums'
+import { LIBELLES_INSTITUTION, LIBELLES_INSTITUTION_COURTS, LIBELLES_ROLE, type Institution } from '../../api/auth.enums'
 import { libelle } from '../../api/dossier.enums'
 
 type NavTarget = Exclude<Page, 'company-detail'>
@@ -34,8 +34,10 @@ export function Header({ page, profil, onNavigate, onOpenReports, onLanguageChan
   const { language, t } = useI18n()
   const [menuOpen, setMenuOpen] = useState(false)
   const roleText = libelle(LIBELLES_ROLE, profil.role, language)
-  // Institution codes are not published yet: shown raw.
-  const scopeText = profil.toutesInstitutions ? t('allInstitutions') : profil.institution
+  const institution = profil.institution
+  const shortInstitution = institution ? LIBELLES_INSTITUTION_COURTS[institution as Institution]?.[language] ?? libelle(LIBELLES_INSTITUTION, institution, language) : ''
+  const scopeText = profil.toutesInstitutions ? t('allInstitutions') : shortInstitution
+  const fullScopeText = profil.toutesInstitutions ? t('allInstitutions') : libelle(LIBELLES_INSTITUTION, institution, language)
   const profileDetails = [roleText, scopeText].filter(Boolean).join(' · ')
 
   const isActive = (target: Page) => page === target || (target === 'companies' && page === 'company-detail')
@@ -60,7 +62,7 @@ export function Header({ page, profil, onNavigate, onOpenReports, onLanguageChan
           <button className="icon-btn notification-btn" type="button" title={t('notifications')} aria-label={t('notifications')}>
             <NotificationsNoneRounded />
           </button>
-          <div className="profile" title={[profil.username || profil.email, profileDetails].filter(Boolean).join(' — ')}>
+          <div className="profile" title={[profil.username || profil.email, [roleText, fullScopeText].filter(Boolean).join(' · ')].filter(Boolean).join(' — ')}>
             <span className="profile-avatar"><PersonRounded /></span>
             <span className="profile-copy">
               <strong>{profil.username || profil.email}</strong>

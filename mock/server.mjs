@@ -1,7 +1,8 @@
 // Development mock of the agent API (no dependency): `npm run mock`, then `npm run dev`.
 // MOCK_PORT (default 8080), MOCK_PAGE_FORMAT=paged (Spring Boot 3.3+ PagedModel instead of the classic Page)
 // and MOCK_TOKEN_TTL (access-token validity in seconds, default 3600).
-// POST /api/backoffice/auth/login issues tokens; every /api/agent/** call requires `Authorization: Bearer <token>`.
+// POST /api/backoffice/auth/login, /refresh (with rotation) and /logout; every /api/agent/** call requires
+// `Authorization: Bearer <token>` (401 otherwise). POST /__mock/expire-access-tokens forgets all access tokens.
 // The response shapes follow DossierDetailDtos and DossierResumeResponse; enum values follow src/api/dossier.enums.ts.
 import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
@@ -10,35 +11,81 @@ const port = Number(process.env.MOCK_PORT ?? 8080)
 const pagedModel = process.env.MOCK_PAGE_FORMAT === 'paged'
 const tokenTtl = Math.max(1, Number(process.env.MOCK_TOKEN_TTL ?? 3600) || 3600)
 
-// Mock-only test accounts (see README). Sign in with the username or the e-mail.
+// Mock-only test accounts (see README). Sign in with the username or the e-mail (case-insensitive).
+// `refresh` makes POST /api/backoffice/auth/refresh fail (or change the role) for that account, to test each case.
 const MOCK_PASSWORD = 'Mock@2026'
 const accounts = [
-  { username: 'validateur', email: 'validateur@commerce.gov.tn', role: 'VALIDATEUR', institution: 'MINISTERE_COMMERCE', toutesInstitutions: false },
-  { username: 'agent', email: 'agent@commerce.gov.tn', role: 'AGENT', institution: 'MINISTERE_COMMERCE', toutesInstitutions: false },
+  { username: 'validateur', email: 'validateur@commerce.gov.tn', role: 'VALIDATEUR', institution: 'COMMERCE' },
+  { username: 'agent', email: 'agent@insspa.gov.tn', role: 'AGENT', institution: 'INSSPA' },
+  { username: 'agentIndustrie', email: 'agent@industrie.gov.tn', role: 'AGENT', institution: 'INDUSTRY' },
   { username: 'superadmin', email: 'superadmin@commerce.gov.tn', role: 'SUPER_ADMIN', institution: null, toutesInstitutions: true },
-  { username: 'importateur', email: 'importateur@example.tn', role: 'IMPORTATEUR', institution: null, toutesInstitutions: false },
-].map((account, index) => ({ ...account, uuid: `22222222-0000-4000-8000-${String(index).padStart(12, '0')}` }))
-const backofficeRoles = new Set(['AGENT', 'VALIDATEUR', 'ADMIN', 'SUPER_ADMIN'])
-const tokens = new Map()
+  { username: 'importateur', email: 'importateur@example.tn', role: 'IMPORTATEUR', institution: null },
+  // 401, account suspended: every session of the account is closed. Error code in `code`.
+  { username: 'suspendu', email: 'suspendu@commerce.gov.tn', role: 'AGENT', institution: 'COMMERCE', refresh: [401, { code: 'SESSION_EXPIREE', message: 'Compte suspendu' }] },
+  // 403, role no longer a back-office role. Error code in `error`.
+  { username: 'roleRetire', email: 'roleretire@commerce.gov.tn', role: 'VALIDATEUR', institution: 'COMMERCE', refresh: [403, { error: 'PORTAIL_BACKOFFICE_REFUSE', message: 'Portail back-office refusé' }] },
+  // 403, institution removed. Error code in `erreur`.
+  { username: 'sansInstitution', email: 'sansinstitution@commerce.gov.tn', role: 'AGENT', institution: 'COMMERCE', refresh: [403, { erreur: 'COMPTE_SANS_INSTITUTION', message: 'Compte sans institution' }] },
+  // The refresh succeeds but returns a role that the front refuses (client-side re-check).
+  { username: 'roleModifie', email: 'rolemodifie@commerce.gov.tn', role: 'AGENT', institution: 'COMMERCE', refreshRole: 'DELEGUE' },
+].map((account, index) => ({ toutesInstitutions: false, ...account, uuid: `22222222-0000-4000-8000-${String(index).padStart(12, '0')}` }))
+const backofficeRoles = new Set(['AGENT', 'VALIDATEUR'])
+// accessToken -> { account, role, expiresAt, refreshToken }; refreshToken -> { account }
+const accessTokens = new Map()
+const refreshTokens = new Map()
+
+const closeSession = (refreshToken) => {
+  refreshTokens.delete(refreshToken)
+  for (const [token, entry] of accessTokens) if (entry.refreshToken === refreshToken) accessTokens.delete(token)
+}
+
+const issueTokens = (account, role = account.role) => {
+  const accessToken = randomUUID()
+  const refreshToken = randomUUID()
+  refreshTokens.set(refreshToken, { account })
+  accessTokens.set(accessToken, { account, role, expiresAt: Date.now() + tokenTtl * 1000, refreshToken })
+  const { uuid, username, email, institution, toutesInstitutions } = account
+  return [200, { accessToken, refreshToken, tokenType: 'Bearer', expiresIn: tokenTtl, profil: { uuid, username, email, role, institution, toutesInstitutions } }]
+}
 
 const login = (body) => {
   const identifier = typeof body?.identifier === 'string' ? body.identifier.trim().toLowerCase() : ''
   if (!identifier || typeof body?.password !== 'string' || !body.password) return [400, { message: 'identifier et password sont obligatoires' }]
   if (identifier === 'error500') return [500, { message: 'Erreur simulée' }]
-  const account = accounts.find((candidate) => candidate.username === identifier || candidate.email === identifier)
+  const account = accounts.find((candidate) => candidate.username.toLowerCase() === identifier || candidate.email === identifier)
   if (!account || body.password !== MOCK_PASSWORD) return [401, { message: 'Identifiants invalides' }]
-  const accessToken = randomUUID()
-  tokens.set(accessToken, { account, expiresAt: Date.now() + tokenTtl * 1000 })
-  const { uuid, username, email, role, institution, toutesInstitutions } = account
-  return [200, { accessToken, refreshToken: randomUUID(), tokenType: 'Bearer', expiresIn: tokenTtl, profil: { uuid, username, email, role, institution, toutesInstitutions } }]
+  return issueTokens(account)
+}
+
+/** Rotation: the refresh token is single-use; a new access token and refresh token are issued. */
+const refresh = (body) => {
+  const token = typeof body?.refreshToken === 'string' ? body.refreshToken : ''
+  if (!token) return [400, { message: 'refreshToken est obligatoire' }]
+  const entry = refreshTokens.get(token)
+  if (!entry) return [401, { code: 'SESSION_EXPIREE', message: 'Session expirée' }]
+  const { account } = entry
+  closeSession(token)
+  if (account.refresh) {
+    // Suspended account: all its sessions are closed.
+    if (account.refresh[1].code === 'SESSION_EXPIREE') {
+      for (const [other, value] of refreshTokens) if (value.account === account) closeSession(other)
+    }
+    return account.refresh
+  }
+  return issueTokens(account, account.refreshRole)
+}
+
+const logout = (body) => {
+  if (typeof body?.refreshToken === 'string') closeSession(body.refreshToken)
+  return [204]
 }
 
 /** null when the Bearer token is valid for the back-office, else [status, body]. */
 const authFailure = (req) => {
   const [, token] = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '') ?? []
-  const entry = token && tokens.get(token)
+  const entry = token && accessTokens.get(token)
   if (!entry || entry.expiresAt <= Date.now()) return [401, { message: 'Authentification requise' }]
-  if (!backofficeRoles.has(entry.account.role)) return [403, { message: 'Accès refusé' }]
+  if (!backofficeRoles.has(entry.role)) return [403, { message: 'Accès refusé' }]
   return null
 }
 
@@ -174,6 +221,22 @@ createServer(async (req, res) => {
     const body = await readBody(req)
     console.log('  login', body?.identifier)
     return send(res, ...login(body))
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/backoffice/auth/refresh') {
+    const result = refresh(await readBody(req))
+    console.log('  refresh ->', result[0])
+    return send(res, ...result)
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/backoffice/auth/logout') {
+    return send(res, ...logout(await readBody(req)))
+  }
+
+  // Mock-only test hook: forget every access token (refresh tokens stay valid) to exercise the 401 -> refresh -> retry path.
+  if (req.method === 'POST' && url.pathname === '/__mock/expire-access-tokens') {
+    accessTokens.clear()
+    return send(res, 204)
   }
 
   if (url.pathname.startsWith('/api/agent/')) {
